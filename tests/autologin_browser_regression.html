@@ -1,0 +1,43 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><title>DEM tự đăng nhập — kiểm thử ngoại tuyến</title>
+<link rel="stylesheet" href="../dem_tool/public/style.css">
+<link rel="stylesheet" href="../dem_tool/public/app-settings.css">
+<button id="closeWorkspace">Đóng</button><pre id="result">Đang kiểm thử...</pre>
+<script>
+const calls=[]; let configured=false;
+window.fetch=async(url,options)=>{
+ const method=url.split('/').pop(), args=JSON.parse(options.body).args; calls.push({method,args});
+ let data={ok:true};
+ if(method==='application_info') Object.assign(data,{version:'TEST',data_directory:'Dữ liệu thử',wms_connected:true});
+ if(method==='settings_status') Object.assign(data,{configured:{email:false,sheet:false},running:false});
+ if(method==='autologin_status') Object.assign(data,{configured,username:configured?'test.user':''});
+ if(method==='save_autologin') configured=true;
+ if(method==='remove_autologin') configured=false;
+ return {ok:true,json:async()=>data};
+};
+</script>
+<script src="../dem_tool/public/app-settings.js"></script>
+<script src="../dem_tool/public/autologin-settings.js"></script>
+<script>
+window.addEventListener('load',async()=>{
+ const results=[]; const assert=(value,label)=>{if(!value)throw Error(label);results.push(label);};
+ const tick=()=>new Promise(resolve=>setTimeout(resolve,50));
+ try {
+  document.getElementById('closeWorkspace').previousElementSibling.click(); await tick();
+  const dialog=document.getElementById('demSettings'), form=document.getElementById('wmsAutoLoginForm');
+  const user=document.getElementById('wmsAutoUser'), password=document.getElementById('wmsAutoPassword');
+  assert(dialog.open && form.getClientRects().length,'Mở cài đặt tự đăng nhập');
+  assert(password.type==='password','Ẩn mật khẩu');
+  user.value='test.user'; password.value='dummy-password'; form.requestSubmit(); await tick();
+  assert(configured,'Lưu thông tin'); assert(password.value==='','Xóa mật khẩu khỏi ô sau lưu');
+  const saved=calls.find(x=>x.method==='save_autologin');
+  assert(saved.args[0]==='test.user'&&saved.args[1]==='dummy-password','Gửi đúng thông tin tới API nội bộ');
+  document.getElementById('wmsAutoRemove').click(); await tick();
+  assert(!configured,'Xóa thông tin đã lưu');
+  password.value='dummy-again'; dialog.close(); await tick(); assert(password.value==='','Đóng cài đặt xóa ô mật khẩu');
+  assert(!JSON.stringify(Object.values(localStorage)).includes('dummy-password'),'Không lưu mật khẩu trong localStorage');
+  dialog.showModal(); await tick();
+  document.getElementById('result').textContent='PASS '+results.length+' kiểm tra';
+  window.testResult={ok:true,checks:results};
+ }catch(error){window.testResult={ok:false,error:error.message};document.getElementById('result').textContent=error.message;}
+});
+</script></html>

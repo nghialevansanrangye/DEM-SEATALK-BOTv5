@@ -1,0 +1,54 @@
+#nativeQc #qArriving {margin-right:auto;white-space:nowrap;}
+#arrivingDialog {width:min(1480px,calc(100vw - 32px));height:min(860px,calc(100dvh - 32px));max-width:none;max-height:none;box-sizing:border-box;padding:0;border:1px solid var(--line,#d5dfd9);border-radius:10px;background:#f5f8f6;color:#183f32;box-shadow:0 18px 60px #183f2533;overflow:hidden;}
+#arrivingDialog::backdrop {background:#183f2550;}
+#arrivingPanel[hidden] {display:none!important;}
+#arrivingPanel {display:flex;flex-direction:column;gap:12px;padding:18px;height:100%;box-sizing:border-box;min-height:0;min-width:0;overflow:hidden;}
+#arrivingPanel .arr-heading,#arrivingPanel .arr-toolbar,#arrivingPanel .arr-scanbar {display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+#arrivingPanel .arr-heading {justify-content:space-between;}
+#arrivingPanel h2 {margin:0;font-size:22px;}
+#arrivingPanel p {margin:5px 0;color:#536d64;}
+#arrivingPanel #arrAccount {font-size:13px;color:#536d64;}
+#arrivingPanel .arr-heading > div {margin-right:auto;}
+#arrivingPanel #arrClose {flex-shrink:0;}
+#arrivingPanel .arr-scanbar {background:white;border:1px solid var(--line,#d5dfd9);padding:14px;border-radius:10px;align-items:end;}
+#arrivingPanel #arrScan {display:flex;gap:8px;flex:1;min-width:260px;}
+#arrivingPanel #arrCode {flex:1;min-width:100px;font-size:18px;}
+#arrivingPanel input,#arrivingPanel select,#arrivingPanel textarea {padding:10px;border:1px solid #cbd8d1;border-radius:6px;background:white;font:inherit;}
+#arrivingPanel label {display:grid;gap:5px;font-size:13px;}
+#arrivingPanel #arrNotice {min-height:42px;padding:10px 14px;background:#e8f5ee;border:1px solid #c5e2d2;border-radius:7px;color:#155f43;overflow-wrap:anywhere;}
+#arrivingPanel #arrNotice.arr-error {background:#fff1f2;color:#a52032;border-color:#f4c8ce;}
+#arrivingPanel #arrSearch {margin-left:auto;}
+#arrivingPanel .arr-table {flex:1;min-height:100px;overflow:auto;background:white;border:1px solid #d5dfd9;border-radius:8px;}
+#arrivingPanel table {width:100%;border-collapse:collapse;font-size:13px;}
+#arrivingPanel th,#arrivingPanel td {text-align:left;padding:11px;border-bottom:1px solid #e2e9e5;vertical-align:middle;}
+#arrivingPanel th {position:sticky;top:0;background:#ecf3ef;z-index:1;white-space:nowrap;}
+#arrivingPanel td small {display:block;max-width:460px;margin-top:4px;color:#536d64;overflow-wrap:anywhere;}
+#arrivingPanel .arr-state-done {background:#e6f8ec;}
+#arrivingPanel .arr-state-error {background:#fff1f2;}
+#arrivingPanel .arr-state-uncertain {background:#fff6d9;}
+#arrivingPanel #arrEmpty {padding:30px;text-align:center;}
+#arrivingPanel footer span {font-size:12px;color:#536d64;}
+#arrivingPanel .arr-sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+#arrivingPanel dialog {width:min(650px,90vw);max-height:85vh;overflow:auto;border:1px solid #cbd8d1;border-radius:12px;padding:24px;}
+#arrivingPanel dialog::backdrop {background:#163a2855;}
+#arrivingPanel dialog label {margin:12px 0;}
+#arrivingPanel textarea {display:block;width:100%;box-sizing:border-box;}
+#arrivingPanel #arrImportError {color:#a52032;}
+@media (max-width:760px),(max-height:620px) {
+  #arrivingDialog {width:calc(100vw - 16px);height:calc(100dvh - 16px);}
+  #arrivingPanel {padding:12px;gap:8px;overflow:auto;}
+  #arrivingPanel .arr-table {flex:1 0 180px;}
+  #arrivingPanel #arrScan {min-width:0;flex-basis:100%;}
+  #arrivingPanel #arrSearch {margin-left:0;max-width:100%;}
+}
+@media print {
+  body.arriving-dialog-open {overflow:visible!important;}
+  body.arriving-dialog-open > :not(#arrivingDialog) {display:none!important;}
+  #arrivingDialog[open] {position:static;width:100%;height:auto;max-height:none;margin:0;padding:0;overflow:visible;border:0;box-shadow:none;}
+  #arrivingDialog::backdrop {display:none;}
+  #arrivingPanel .arr-scanbar,#arrivingPanel .arr-toolbar,#arrivingPanel #arrNotice,#arrivingPanel #arrClose,#arrivingPanel dialog {display:none!important;}
+  #arrivingPanel,#arrivingPanel .arr-table {height:auto;overflow:visible;display:block;border:0;}
+  #arrivingPanel th {position:static;}
+  #arrivingPanel th:last-child,#arrivingPanel td:last-child {display:none;}
+  #arrivingPanel tr {break-inside:avoid;}
+}

@@ -1,0 +1,38 @@
+name: Lịch Gửi Email Báo Cáo BBBG
+
+on:
+  schedule:
+    # Chạy tự động lúc 17:30 (Giờ Việt Nam UTC+7 = 10:30 UTC) từ Thứ 2 đến Thứ 7
+    # Bạn có thể chỉnh lại giờ chạy ở dòng cron dưới:
+    - cron: '30 10 * * 1-6'
+
+  # Cho phép bấm nút "Run workflow" để gửi ngay thủ công trên web hoặc app điện thoại
+  workflow_dispatch:
+
+jobs:
+  send-report:
+    name: Tạo phiếu và gửi Gmail
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Kiểm tra mã nguồn
+        uses: actions/checkout@v4
+
+      - name: Thiết lập môi trường Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cài đặt các thư viện cần thiết
+        run: |
+          python -m pip install --upgrade pip
+          pip install google-auth-oauthlib
+
+      - name: Chạy quy trình tạo phiếu và gửi email
+        env:
+          GOOGLE_SHEET_TOKEN: ${{ secrets.GOOGLE_SHEET_TOKEN }}
+          GMAIL_TOKEN: ${{ secrets.GMAIL_TOKEN }}
+          EMAIL_REPORT_CONFIG: ${{ secrets.EMAIL_REPORT_CONFIG }}
+        run: |
+          python scripts/send_mail_report.py

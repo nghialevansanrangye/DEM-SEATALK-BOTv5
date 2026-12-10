@@ -1,0 +1,89 @@
+.personal-wms-controls {
+  position: relative;
+  font-size: 13px;
+  color: #355c50;
+}
+.personal-wms-controls summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  list-style: none;
+}
+.personal-wms-controls summary::-webkit-details-marker {
+  display: none;
+}
+.personal-wms-controls summary:hover,
+.personal-wms-controls[open] summary {
+  background: #edf5f1;
+}
+.personal-wms-controls summary:focus-visible {
+  outline: 2px solid #19734d;
+  outline-offset: 2px;
+}
+.wms-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #dceee8;
+  color: #518779;
+}
+#personalWmsAccount {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wms-chevron {
+  margin-left: 2px;
+}
+.wms-account-dropdown {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  z-index: 100;
+  width: 280px;
+  max-width: calc(100vw - 32px);
+  padding: 6px;
+  border: 1px solid #e0e8e3;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 6px 22px #183e2526;
+}
+#personalWmsStatus {
+  padding: 10px;
+  border-bottom: 1px solid #edf1ee;
+  margin-bottom: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #718278;
+  overflow-wrap: anywhere;
+}
+.personal-wms-controls .wms-account-dropdown button {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  margin: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #294c3a;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.personal-wms-controls .wms-account-dropdown button:hover {
+  background: #f0f6f2;
+}
+.personal-wms-controls .wms-account-dropdown button[hidden] {
+  display: none;
+}
+.personal-wms-controls .wms-account-dropdown button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

@@ -1,0 +1,27 @@
+﻿body.dem-chat-mode {overflow:hidden;}
+.dem-chat-mode .main {height:100dvh;min-height:0;overflow:hidden;grid-template-columns:minmax(0,1fr);grid-template-rows:56px minmax(0,1fr);}
+.dem-chat-mode .main>.content,.dem-chat-mode .main>nav,.dem-chat-mode .main>footer,.dem-chat-mode #nativeQc,.dem-chat-mode #pageTitle,.dem-chat-mode #draftStatus,.dem-chat-mode .workspace-switch {display:none!important;}
+#workspaceChat[hidden] {display:none!important;}
+#workspaceChat {display:grid;grid-template-columns:minmax(0,1fr) 320px;grid-column:1/-1;flex:1;min-height:0;gap:16px;padding:16px;overflow:hidden;}
+#workspaceChat .chat-conversation,#workspaceChat .chat-commands {background:white;border:1px solid var(--line);border-radius:10px;min-height:0;min-width:0;}
+#workspaceChat .chat-conversation {display:flex;flex-direction:column;overflow:hidden;}
+#workspaceChat header {display:flex;align-items:center;justify-content:space-between;padding:16px;border-bottom:1px solid var(--line);gap:10px;}
+#workspaceChat h2 {font-size:18px;margin:0;}
+#workspaceChat p {margin:6px 0;color:#526b5d;}
+#chatMessages {flex:1;min-height:0;overflow:auto;padding:18px;scrollbar-gutter:stable;}
+#chatMessages:empty::before {content:'Chọn câu lệnh bên phải hoặc nhập yêu cầu để bắt đầu.';display:block;text-align:center;color:#64776c;margin-top:48px;}
+#workspaceChat .chat-bubble {max-width:92%;width:fit-content;padding:12px 16px;border-radius:10px;background:#f0f5f2;margin-bottom:14px;overflow-wrap:anywhere;}
+#workspaceChat .chat-bubble p {white-space:pre-wrap;line-height:1.5;color:inherit;}
+#workspaceChat .chat-bubble.user {margin-left:auto;background:#e1f3e8;}
+#workspaceChat .chat-bubble.error {background:#fff0f0;color:#a32131;}
+#chatComposer {display:flex;gap:10px;padding:14px;border-top:1px solid var(--line);align-items:center;}
+#chatText {flex:1;min-width:0;resize:none;padding:12px;border:1px solid var(--line);border-radius:7px;font:inherit;}
+#workspaceChat .chat-commands {display:flex;flex-direction:column;padding:16px;gap:10px;}
+#chatCommandSearch {padding:10px;border:1px solid var(--line);border-radius:6px;width:100%;}
+#chatCommandList {overflow:auto;min-height:0;flex:1;}
+#chatCommandList h3 {font-size:14px;margin:14px 0 8px;}
+#chatCommandList button {display:block;width:100%;padding:10px;margin-bottom:6px;text-align:left;border:1px solid var(--line);background:#f7faf8;border-radius:6px;overflow-wrap:anywhere;}
+#chatCommandList button:hover {background:#e1f3e8;}
+#workspaceChat .chat-result {overflow:auto;max-width:100%;}
+#workspaceChat td,#workspaceChat th {padding:8px;border-bottom:1px solid var(--line);text-align:left;}
+@media(max-width:850px){#workspaceChat{grid-template-columns:minmax(0,1fr) 250px;gap:8px;padding:8px;}}

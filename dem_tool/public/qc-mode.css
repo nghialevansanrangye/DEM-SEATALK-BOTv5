@@ -1,0 +1,107 @@
+#demMode { padding:7px 12px; border:1px solid #d5deeb; border-radius:6px; background:white; color:#18334c; font:inherit; }
+#nativeQc .qTable tr.qScanMissing,#nativeQc .qTable tr.qScanMissing:hover {background:#fff8c5;color:#92400e;font-weight:600;cursor:default;}
+#nativeQc .qTable td,#nativeQc .qTable th {padding:6px 8px;font-size:12px;}
+#nativeQc .qTable .qPhoto {width:44px;height:44px;margin-right:7px;}
+#nativeQc .qTable tr.qDone,#nativeQc .qTable tr.qDone:hover {background:#bbf7d0;color:#14532d;}
+#qScanFeedback {padding:18px 20px;border:2px solid;border-radius:8px;font-size:20px;font-weight:700;line-height:1.5;overflow-wrap:anywhere;}
+#qScanFeedback.qScanCorrect {color:#14532d;background:#dcfce7;border-color:#22a35a;}
+#qScanFeedback.qScanWrong {color:#991b1b;background:#fee2e2;border-color:#dc2626;}
+#nativeQc #qCode.qInputCorrect {border:2px solid #22a35a;background:#f0fdf4;}
+#nativeQc #qCode.qInputWrong {border:2px solid #dc2626;background:#fff1f2;}
+#qContext {position:fixed;z-index:10000;min-width:160px;padding:5px;background:white;border:1px solid #d7dfda;border-radius:7px;box-shadow:0 8px 24px #183f2533;}
+#qContext button {display:block;width:100%;text-align:left;border:0;background:white;padding:10px;border-radius:4px;}
+#qContext button:hover,#qContext button:focus {background:#edf7f0;}
+#nativeQc .qDeleteOrder {border:0;border-radius:5px;background:transparent;color:#b42332;font-size:24px;width:32px;height:32px;line-height:1;}
+#nativeQc .qDeleteOrder:hover {background:#ffe4e6;}
+#nativeQc .qPhoto {display:inline-flex;width:64px;height:64px;flex-shrink:0;vertical-align:middle;margin-right:12px;border:1px solid #d7dfda;border-radius:6px;background:white;overflow:hidden;align-items:center;justify-content:center;}
+#nativeQc .qPhoto img {width:100%;height:100%;object-fit:contain;}
+#nativeQc .qPhotoLarge {width:200px;height:200px;margin:0;}
+#nativeQc .qNoPhoto {font-size:11px;color:#718077;text-align:center;background:#f3f6f4;}
+#qImages {display:flex;gap:10px;overflow-x:auto;padding-bottom:8px;}
+.topbar .document-name:has(#demMode) {display:flex;min-width:0;}
+.dem-qc-mode .main {grid-template-columns:minmax(0,1fr);grid-template-rows:56px auto;}
+#nativeQc[hidden] {display:none !important;}
+#nativeQc #qCode {flex:1;min-width:100px;font-size:18px;}
+#nativeQc .scan-row {display:flex;align-items:center;gap:10px;}
+#nativeQc .inventory-summary {display:flex;flex-wrap:wrap;gap:16px;}
+#nativeQc .ribbon {display:flex;align-items:center;}
+#nativeQc #qRows:empty::after {content:'Quét vận đơn để bắt đầu · Good mặc định · Chọn dòng để sửa Good / Dame';display:block;padding:30px;color:#60756a;}
+.dem-qc-mode .main > .content, .dem-qc-mode .main > nav, .dem-qc-mode .main > footer,
+.dem-qc-mode .topbar .workspace-switch, .dem-qc-mode #pageTitle, .dem-qc-mode #draftStatus { display:none !important; }
+#nativeQc {grid-column:1/-1;width:100%;min-width:0;padding:16px;display:flex;flex-direction:column;gap:12px;}
+#nativeQc .ribbon {flex-wrap:wrap;gap:10px;}
+#nativeQc .scan-row {flex:1;min-width:300px;}
+#nativeQc input,#nativeQc select {padding:9px;border:1px solid var(--line);border-radius:5px;background:white;}
+#qGood,#qDame {width:145px;}
+#nativeQc .qTable {overflow:auto;min-height:350px;max-height:60vh;background:white;border:1px solid var(--line);}
+#nativeQc table {border-collapse:collapse;width:100%;font-size:13px;}
+#nativeQc th,#nativeQc td {padding:11px;text-align:left;border:1px solid #e2e7e4;}
+#nativeQc th {background:#edf3ef;position:sticky;top:0;}
+#nativeQc tbody tr {cursor:pointer;} #nativeQc tbody tr:hover {background:#edf7f0;}
+#nativeQc .qError {color:#ad2333;background:#fff2f2;} #nativeQc .qDone {background:#edf9f0;}
+#qStatus {white-space:pre-wrap;overflow-wrap:anywhere;} #qDialog {width:min(620px,92vw);max-height:88vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:22px;box-shadow:0 18px 60px #183f2533;}
+#qDialog::backdrop {background:#183f2550;} #qDialog label {display:grid;gap:7px;margin:12px 0;} #qDialog .qFields {display:grid;grid-template-columns:1fr 1fr;gap:15px;} #qDialog .qActions {display:flex;flex-wrap:wrap;gap:8px;margin-top:18px;} #qItem {white-space:pre-wrap;} #qError {color:#b42332;}
+
+/* QC owns the viewport; only its order list scrolls. DEM BF is unchanged. */
+body.dem-qc-mode {overflow:hidden;}
+.dem-qc-mode .main {height:100dvh;min-height:0;overflow:hidden;}
+.dem-qc-mode .topbar {flex-shrink:0;}
+#nativeQc {flex:1;min-height:0;overflow:hidden;gap:8px;padding:12px;}
+#nativeQc > :not(.qTable) {flex-shrink:0;}
+#nativeQc .qTable {flex:1;min-height:0;max-height:none;overflow:auto;scrollbar-gutter:stable;overflow-anchor:none;}
+#nativeQc table {table-layout:fixed;min-width:1050px;}
+#nativeQc th {z-index:1;}
+#nativeQc th:nth-child(1) {width:42px;}
+#nativeQc th:nth-child(2) {width:170px;}
+#nativeQc th:nth-child(3) {width:200px;}
+#nativeQc th:nth-child(5),#nativeQc th:nth-child(6) {width:65px;}
+#nativeQc th:nth-child(7) {width:95px;}
+#nativeQc th:nth-child(8) {width:200px;}
+#nativeQc th:nth-child(9) {width:42px;}
+#nativeQc td {height:60px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#nativeQc td:nth-child(4) {min-width:0;}
+#nativeQc #qRun {width:100px;flex-shrink:0;}
+#nativeQc .inventory-summary {height:44px;min-height:44px;overflow:hidden;align-items:center;flex-wrap:nowrap;}
+#nativeQc #qStatus {flex:1;min-width:0;height:40px;overflow:auto;font-size:13px;line-height:20px;}
+#nativeQc .review-table-toolbar {padding:4px 0;min-height:40px;}
+#nativeQc .review-table-toolbar h2 {margin:0;}
+#qScanFeedback {height:48px;padding:8px 12px;font-size:16px;line-height:28px;white-space:nowrap;overflow:auto;}
+#qScanFeedback[hidden] {display:block!important;visibility:hidden;}
+
+/* Shared sizing prevents the DEM ribbon/table styles from shifting QC cells. */
+#nativeQc {padding:12px 16px;}
+#nativeQc > .ribbon {margin:0;padding:0;min-height:40px;gap:8px;}
+#nativeQc .scan-row {margin:0;gap:8px;align-items:center;}
+#nativeQc .scan-row > label {display:none;}
+#nativeQc .ribbon input,#nativeQc .ribbon select,#nativeQc .ribbon .btn,
+#nativeQc .review-table-toolbar input {height:38px;min-height:38px;margin:0;padding:0 10px;box-sizing:border-box;line-height:normal;}
+#nativeQc .ribbon .btn {display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;}
+#nativeQc #qCode {height:38px;border-width:2px;font-size:16px;}
+#nativeQc .review-table-toolbar {display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;padding:0;height:40px;}
+#nativeQc .review-table-toolbar h2 {font-size:16px;line-height:24px;}
+#nativeQc #qSearch {width:240px;max-width:45%;}
+#nativeQc .inventory-summary {gap:14px;height:40px;min-height:40px;margin:0;padding:0;}
+#nativeQc #qCount {font-size:22px;line-height:28px;white-space:nowrap;}
+#nativeQc #qStatus {height:28px;line-height:28px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;}
+#nativeQc .qTable {position:relative;}
+#nativeQc table {min-width:1220px;border-spacing:0;margin:0;}
+#nativeQc .qTable th,#nativeQc .qTable td {vertical-align:middle;box-sizing:border-box;padding:8px;line-height:18px;}
+#nativeQc .qTable th {height:40px;}
+#nativeQc .qTable th:last-child,#nativeQc .qTable td:last-child {padding:0;text-align:center;}
+#nativeQc .qDeleteOrder {display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;margin:0;}
+#nativeQc #qRows:empty::after {content:none;display:none;}
+#nativeQc .qEmpty {display:none;padding:30px 20px;text-align:center;color:#60756a;line-height:24px;white-space:normal;}
+#nativeQc .qTable:has(#qRows:empty) .qEmpty {display:block;}
+#nativeQc #qScanFeedback {height:40px;padding:5px 12px;line-height:26px;margin:0;font-size:15px;}
+
+/* Compact rows, with stable widths while WMS status changes. */
+#nativeQc table {min-width:1120px;font-size:12px;}
+#nativeQc .qTable td {height:46px;padding:5px 6px;}
+#nativeQc .qTable th {height:34px;padding:5px 6px;}
+#nativeQc .qTable .qPhoto {width:34px;height:34px;margin-right:6px;}
+#nativeQc th:nth-child(1),#nativeQc th:nth-child(9) {width:34px;}
+#nativeQc th:nth-child(2) {width:160px;}
+#nativeQc th:nth-child(3) {width:188px;}
+#nativeQc th:nth-child(5),#nativeQc th:nth-child(6) {width:58px;}
+#nativeQc th:nth-child(7) {width:84px;}
+#nativeQc th:nth-child(8) {width:180px;}

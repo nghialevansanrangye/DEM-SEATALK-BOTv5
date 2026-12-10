@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<title>QC offline regression</title>
+<body>
+<p>Kiểm thử QC bằng dữ liệu giả; không kết nối WMS.</p>
+<pre id="testResult">Đang chạy…</pre>
+<select id="demMode"><option value="inventory">Inventory</option><option value="qc">QC</option></select>
+<main class="main"></main>
+<script src="../dem_tool/public/qc-state.js"></script>
+<script src="qc_state_regression.js"></script>
+<script src="qc_browser_fixture.js"></script>
+<script>window.installQcBrowserFixture();</script>
+<script src="../dem_tool/public/qc-mode.js"></script>
+<script src="../dem_tool/public/raw-scanner.js"></script>
+<script src="qc_scan_regression.js"></script>
+<script>
+(async () => {
+  const output = document.getElementById('testResult');
+  try {
+    const state = await window.runQcStateRegression();
+    const view = await (new URLSearchParams(location.search).has('empty')
+      ? window.runQcFirstOrderRegression() : window.runQcScanRegression());
+    output.textContent = 'PASS: ' + (state.passed + view.passed) + ' checks';
+    output.dataset.status = 'passed';
+  } catch (error) {
+    output.textContent = 'FAIL: ' + error.message;
+    output.dataset.status = 'failed';
+  }
+})();
+</script>
+</body>
+</html>

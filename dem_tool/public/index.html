@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>__DEM_WINDOW_TITLE__</title>
+    <link rel="stylesheet" href="/style.css?v=wms-session-41" />
+    <link rel="stylesheet" href="/workbook.css?v=wms-session-41" />
+    <link rel="stylesheet" href="/product-editor.css?v=desktop-ui-1" />
+    <link rel="stylesheet" href="/editor-layout.css?v=wms-session-41" />
+    <link rel="stylesheet" href="/sources.css?v=wms-session-41" />
+    <link rel="stylesheet" href="/ledger-layout.css?v=wms-session-41" />
+    <link rel="stylesheet" href="/workspace.css?v=workspace-small-2" />
+    <script src="/rules.js?v=wms-session-41" defer></script>
+    <script src="/settings.js?v=wms-session-41" defer></script>
+    <script src="/app.js?v=lean-dem-21" defer></script>
+    <script src="/drafts.js?v=wms-session-41" defer></script>
+    <script src="/catalog.js?v=wms-session-41" defer></script>
+    <script src="/sku-source.js?v=wms-session-41" defer></script>
+    <script src="/inventory-grid.js?v=wms-session-41" defer></script>
+    <script src="/inventory-editor.js?v=compact-scan-1" defer></script>
+    <script src="/history-qr.js?v=zone-reconcile-45" defer></script>
+    <script src="/cell-list-ui.js?v=wms-session-41" defer></script>
+    <script src="/events.js?v=unified-chat-22" defer></script>
+    <script src="/products.js?v=desktop-ui-1" defer></script>
+    <script src="/grid-navigation.js?v=desktop-ui-1" defer></script>
+    <script src="/monthly-ledger-ui.js?v=lean-dem-21" defer></script>
+    <link rel="stylesheet" href="/wms-connection.css?v=desktop-login-1" />
+    <script src="/wms-manual.js" defer></script>
+    <script src="/wms-connection.js?v=browser-login-4" defer></script>
+    <script src="/boot.js?v=wms-session-41" defer></script>
+    <script src="/qc-state.js?v=durable-scan-22" defer></script>
+    <script src="/qc-mode.js?v=arriving-dialog-25" defer></script>
+    <link rel="stylesheet" href="/qc-mode.css?v=native-aligned-20" />
+    <script src="/chat-mode.js?v=1" defer></script>
+    <link rel="stylesheet" href="/app-settings.css?v=2" />
+    <script src="/app-settings.js?v=2" defer></script>
+    <script src="/mail-settings.js?v=1" defer></script>
+    <script src="/autologin-settings.js?v=1" defer></script>
+    <link rel="stylesheet" href="/chat-mode.css?v=1" />
+    <link rel="stylesheet" href="/arriving-mode.css?v=qc-dialog-2" />
+    <script src="/arriving-mode.js?v=qc-dialog-2" defer></script>
+    <script src="/raw-scanner.js?v=1" defer></script>
+  </head>
+  <body>
+    <div class="shell">
+      <main class="main">
+        <header class="topbar">
+          <div class="brand">
+            <span class="brand-icon">D</span>
+            <div><strong>DEM Workspace</strong><small>Kiểm kê &amp; xử lý hàng hóa</small></div>
+          </div>
+          <div class="document-name">
+            <select id="demMode" aria-label="Chế độ làm việc"><option value="dem">DEM BF</option><option value="qc">QC · Judging · Receiving</option><option value="chat">Chat Bot</option></select>
+            <h1 id="pageTitle">Bảng kiểm kê</h1>
+            <span id="currentUser"></span><span id="draftStatus" role="status">Đang kết nối…</span>
+          </div>
+          <div class="workspace-switch" role="group" aria-label="Chọn kho">
+            <button id="siteVNDL" class="selected">VNDL</button><button id="siteVNDB">VNDB</button>
+          </div>
+          <details class="personal-wms-controls" id="personalWmsMenu">
+            <summary aria-label="Tài khoản WMS">
+              <span class="wms-avatar" aria-hidden="true"
+                ><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                  <circle cx="12" cy="8" r="4" />
+                  <path d="M4 22v-3a8 8 0 0 1 16 0v3z" /></svg
+              ></span>
+              <span id="personalWmsAccount">Tài khoản WMS</span>
+              <span class="wms-chevron" aria-hidden="true">⌄</span>
+            </summary>
+            <div class="wms-account-dropdown">
+              <div id="personalWmsStatus" role="status">Đang kiểm tra kết nối…</div>
+              <button id="personalWmsLogin" type="button" disabled>Đăng nhập WMS</button>
+              <button id="personalWmsConnect" type="button" disabled>Kiểm tra kết nối WMS</button>
+            </div>
+          </details>
+          <span id="serverState" class="connection-badge" hidden>Đang kiểm tra</span>
+          <button id="closeWorkspace" class="workspace-close" type="button" aria-label="Đóng DEM Workspace" title="Đóng DEM Workspace">×</button>
+        </header>
+        <nav class="ribbon-tabs sidebar-nav" aria-label="Menu chính">
+          <button class="nav-link active" data-view="scan">Bảng kiểm kê</button
+          >
+          <div id="workspaceTools" class="workspace-tools" role="group" aria-label="Quản lý">
+            <div class="workspace-tools-label">Quản lý</div>
+            <div class="workspace-tools-menu">
+              <button id="openHistoryButton" class="source-dialog-trigger">Sổ kiểm hàng</button
+              ><button data-open-source class="source-dialog-trigger">⚙ Nguồn dữ liệu</button>
+            </div>
+          </div>
+        </nav>
+        <div id="connectionAlert" class="connection-alert hidden" role="alert"></div>
+        <div class="content">
+          <section id="view-scan" class="view">
+            <div class="ribbon">
+              <div class="scan-row">
+                <label for="scanInput">SKU / barcode</label
+                ><input
+                  id="scanInput"
+                  placeholder="Quét hoặc nhập mã, nhấn Enter"
+                  autocomplete="off"
+                  spellcheck="false"
+                /><button id="scanButton" class="btn primary">Thêm mã</button>
+              </div>
+              <div class="ribbon-divider"></div>
+              <div class="table-actions">
+                <button id="xlsxButton" class="btn outline">Xuất Excel</button
+                ><button id="saveButton" class="btn primary">Lưu vào sổ tháng</button>
+                <details class="more-actions">
+                  <summary class="btn outline">Thêm ▾</summary>
+                  <div>
+                    <button id="csvButton" class="btn">Xuất CSV</button
+                    ><button id="copyButton" class="btn">Sao chép 43 cột</button
+                    ><button id="clearButton" class="btn danger-text">Xóa phiên hiện tại</button>
+                  </div>
+                </details>
+              </div>
+            </div>
+            <div class="inventory-summary">
+              <div>
+                <span class="metric-icon">▦</span><strong id="reviewTotal">0</strong
+                ><span>sản phẩm</span>
+              </div>
+              <div>
+                <span class="metric-icon amber">!</span><strong id="reviewPending">0</strong
+                ><span>cần bổ sung</span>
+              </div>
+              <div class="summary-feedback"><span id="scanFeedback">Sẵn sàng để kiểm kê</span></div>
+            </div>
+            <div class="review-layout">
+              <div class="review-main">
+                <div class="review-table-toolbar">
+                  <h2>Danh sách kiểm kê</h2>
+                  <div>
+                    <input
+                      id="findSku"
+                      placeholder="Tìm SKU hoặc tên sản phẩm…"
+                      aria-label="Tìm dòng"
+                    /><button id="findNext" class="btn outline">Tìm tiếp</button>
+                  </div>
+                </div>
+                <div class="review-table-scroll">
+                  <table class="review-table">
+                    <thead>
+                      <tr>
+                        <th>Ngày</th>
+                        <th>SKU / Tên sản phẩm</th>
+                        <th>Tồn WMS</th>
+                        <th>Thực tế</th>
+                        <th>Tình trạng</th>
+                        <th>Vị trí</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody id="reviewTableBody"></tbody>
+                  </table>
+                </div>
+                <div class="review-pagination">
+                  <span id="reviewPageInfo">0 sản phẩm</span>
+                  <div>
+                    <button id="reviewPrev" class="btn outline">← Trước</button
+                    ><button id="reviewNext" class="btn outline">Tiếp →</button>
+                  </div>
+                </div>
+                <div id="reviewEmpty" class="review-empty">
+                  <span>▦</span>
+                  <h3>Bắt đầu phiên kiểm kê</h3>
+                </div>
+              </div>
+              <aside
+                id="editorBackdrop"
+                class="product-drawer hidden"
+                aria-label="Chỉnh sửa sản phẩm"
+              >
+                <div class="editor-head">
+                  <div>
+                    <h2>Chỉnh sửa sản phẩm</h2>
+                    <span id="editorSku" class="editor-subtitle"></span>
+                  </div>
+                  <div class="editor-window-actions">
+                    <button id="expandEditor" class="btn outline" type="button">Thu gọn</button
+                    ><button id="closeEditor" class="icon-button" aria-label="Đóng khung sửa">
+                      ✕
+                    </button>
+                  </div>
+                </div>
+                <div id="drawerProduct" class="drawer-product"></div>
+                <details class="sku-gallery-panel">
+                  <summary id="skuImageCount">Ảnh từ WMS</summary>
+                  <div class="image-controls">
+                    <button id="refreshSkuImages" class="btn outline" type="button">
+                      ↻ Tải ảnh từ WMS
+                    </button>
+                    <small id="imageUploadStatus"></small>
+                  </div>
+                  <div id="skuImageGallery"></div>
+                  <p id="wmsAbcHint"></p>
+                </details>
+                <div class="drawer-tabs" role="tablist" aria-label="Nhóm thông tin">
+                  <button data-editor-tab="inventory" class="active" role="tab">Kiểm kê</button
+                  ><button data-editor-tab="damage" role="tab">Hư hỏng</button
+                  ><button data-editor-tab="handling" role="tab">Xử lý</button
+                  ><button data-editor-tab="info" role="tab">Thông tin</button>
+                </div>
+                <div id="editorFields" class="editor-fields"></div>
+                <div class="editor-foot">
+                  <button id="cancelEditor" class="btn outline">Hủy</button
+                  ><button id="applyEditor" class="btn primary">Lưu thay đổi</button>
+                </div>
+              </aside>
+            </div>
+            <details id="advancedSheet" class="advanced-sheet">
+              <summary>Bảng 43 cột nâng cao — dán nhiều dòng từ Excel</summary>
+              <div class="advanced-options">
+                <label
+                  >Cột hiển thị
+                  <select id="columnPreset">
+                    <option value="core" selected>Kiểm kê thường dùng</option>
+                    <option value="all">Tất cả 43 cột</option>
+                  </select></label
+                ><span>Chỉnh trực tiếp chỉ khi cần thao tác hàng loạt.</span>
+              </div>
+              <div class="formula-bar">
+                <span id="cellAddress" class="cell-address">H2</span><span class="fx">fx</span
+                ><input
+                  id="formulaInput"
+                  aria-label="Giá trị ô đang chọn"
+                  placeholder="Chọn một ô để xem và sửa nội dung"
+                /><span id="cellHint">Enter: xuống dòng · Tab: sang ô</span>
+              </div>
+              <div class="panel table-panel">
+                <div
+                  id="sheetGridArea"
+                  class="sheet-grid-scroll"
+                  tabindex="0"
+                  aria-label="Bảng kiểm kê 43 cột"
+                >
+                  <table id="sheetGrid" class="sheet-grid">
+                    <thead id="sheetGridHead"></thead>
+                    <tbody id="sheetGridBody"></tbody>
+                  </table>
+                </div>
+                <div id="sheetGridFooter" class="sheet-grid-footer">
+                  <span id="gridPageInfo">0 dòng</span>
+                  <div>
+                    <button id="gridPrev" class="btn outline">← Trước</button
+                    ><button id="gridNext" class="btn outline">Tiếp →</button>
+                  </div>
+                </div>
+              </div>
+            </details>
+          </section>
+          
+          
+          
+        </div>
+        <footer class="statusbar">
+          <span id="siteLabel">VNDL</span><span>Input <b id="statCatalog">0</b> SKU</span
+          ><span id="tableCount">0 dòng</span><span>Trùng <b id="statDuplicates">0</b></span
+          ><span class="status-right">43 cột · A–AQ</span>
+        </footer>
+      </main>
+    </div>
+    <dialog id="historyDialog" class="source-dialog">
+      <header class="source-dialog-head">
+        <h2>Sổ kiểm hàng theo tháng</h2>
+        <button id="closeHistoryDialog" class="icon-button" aria-label="Đóng lịch sử">✕</button>
+      </header>
+      <div class="source-dialog-body">
+        <div class="ledger-workspace">
+          <div class="rec-toolbar">
+            <span id="ledgerSite" class="drawer-site"></span
+            ><input id="ledgerPeriod" type="month" aria-label="Tháng của sổ" /><input
+              id="ledgerTerm"
+              placeholder="Tìm trong sổ tháng"
+              aria-label="Tìm dữ liệu trong sổ tháng"
+            /><button id="ledgerRefresh" class="btn outline">Làm mới</button
+            ><button id="ledgerExport" class="btn primary">Xuất Excel cả tháng</button>
+          </div>
+          <p id="ledgerStatus" role="status"></p>
+          <div id="ledgerDeleteConfirm" class="ledger-delete-confirm hidden" role="alert">
+            <strong id="ledgerDeleteText"></strong>
+            <div>
+              <button id="ledgerConfirmDelete" class="btn danger-delete" type="button">
+                Xác nhận xóa</button
+              ><button id="ledgerCancelDelete" class="btn outline" type="button">Hủy</button>
+            </div>
+            <p id="ledgerDeleteError" role="status"></p>
+          </div>
+          <div class="ledger-scroll">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>Ngày</th>
+                  <th>SKU</th>
+                  <th>Tên sản phẩm</th>
+                  <th>SL thực tế</th>
+                  <th>Type</th>
+                  <th>Reasons</th>
+                  <th>Detail reasons</th>
+                  <th>Remark</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="ledgerRows"></tbody>
+            </table>
+          </div>
+          <div class="wms-results-foot">
+            <span id="ledgerCount"></span>
+            <nav id="ledgerPages" class="wms-page-numbers" aria-label="Trang sổ tháng"></nav>
+          </div>
+          <form id="ledgerNotesForm" class="ledger-notes hidden">
+            <h3 id="ledgerNoteTitle">Sửa ghi chú</h3>
+            <div class="ledger-note-fields" id="ledgerEditFields"></div>
+            <p id="ledgerEditMessage" role="status"></p>
+            <button id="ledgerSaveNotes" type="button" class="btn primary">Lưu thay đổi</button
+            ><button id="ledgerCancelNotes" type="button" class="btn outline">Đóng</button>
+          </form>
+        </div>
+        <details class="ledger-sessions">
+          <summary>Các phiên đã lưu</summary>
+          <div class="panel">
+            <div class="panel-heading">
+              <h3>Danh sách phiên</h3>
+              <button id="refreshHistory" class="btn outline">Làm mới</button>
+            </div>
+            <div id="historyList" class="history-list"></div>
+          </div>
+        </details>
+      </div>
+    </dialog>
+    <dialog id="sourceDialog" class="source-dialog">
+      <header class="source-dialog-head">
+        <div><h2>Nguồn dữ liệu</h2></div>
+        <button
+          id="closeSourcesDialog"
+          class="icon-button"
+          type="button"
+          aria-label="Đóng nguồn dữ liệu"
+        >
+          ✕
+        </button>
+      </header>
+      <div class="source-dialog-body">
+        <div class="source-grid">
+          <div class="panel source-card">
+            <h3>Nguồn input WMS</h3>
+            <p id="apiInfo"></p>
+            <p class="sync-status">Quét SKU để lấy thông tin và danh sách loc từ WMS.</p>
+            <strong id="catalogInfo">Chưa có nguồn input</strong>
+            <details>
+              <summary>Nhập Excel / CSV thay thế</summary>
+              <label
+                >Input sản phẩm<input id="catalogFile" type="file" accept=".xlsx,.csv"
+              /></label>
+            </details>
+            <details>
+              <summary>File tham chiếu bổ sung (tùy chọn)</summary>
+              <label
+                >File Onhand Excel/CSV<input
+                  id="onhandFile"
+                  type="file"
+                  accept=".xlsx,.csv" /></label
+              ><small id="onhandInfo">Chưa nhập file tham chiếu</small>
+            </details>
+          </div>
+          <div class="panel source-card">
+            <h3>Cell List theo tháng</h3>
+            <div class="cell-list-controls">
+              <label>Kỳ áp dụng<input id="cellPeriod" type="month" /></label
+              ><label>File Excel<input id="cellFile" type="file" accept=".xlsx" /></label>
+              <div>
+                <button id="cellUploadButton" class="btn primary">Tải lên &amp; áp dụng</button
+                ><button id="cellRefreshButton" class="btn outline">Làm mới</button>
+              </div>
+            </div>
+            <div id="cellListStatus" class="warning" role="status">Đang kiểm tra…</div>
+            <div id="cellListVersions"></div>
+          </div>
+        </div>
+        <div class="panel source-preview">
+          <div class="panel-heading">
+            <div>
+              <h3>Dữ liệu input đang dùng</h3>
+              <p id="sourcePreviewCount">0 SKU</p>
+            </div>
+            <input
+              id="sourceSearch"
+              placeholder="Lọc SKU / tên / barcode"
+              aria-label="Lọc dữ liệu nguồn"
+            />
+          </div>
+          <div class="preview-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>SKU</th>
+                  <th>Tên sản phẩm</th>
+                  <th>Tồn WMS</th>
+                  <th>Vị trí</th>
+                  <th>Barcode / UPC</th>
+                </tr>
+              </thead>
+              <tbody id="sourcePreviewBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </dialog>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    <dialog id="skuImageDialog" class="sku-image-dialog" aria-labelledby="skuImagePreviewTitle">
+      <header>
+        <h2 id="skuImagePreviewTitle">Ảnh SKU</h2>
+        <button
+          id="closeSkuImagePreview"
+          class="icon-button"
+          type="button"
+          aria-label="Đóng ảnh SKU"
+        >
+          ×
+        </button>
+      </header>
+      <img id="skuImagePreview" alt="Ảnh SKU" />
+    </dialog>
+    <div id="qrBackdrop" class="modal-backdrop hidden">
+      <div class="qr-dialog" role="dialog" aria-modal="true" aria-label="QR X H Y">
+        <div class="editor-head">
+          <h2>QR — X → H → Y</h2>
+          <button id="closeQR" class="icon-button" aria-label="Đóng">✕</button>
+        </div>
+        <div class="qr-content">
+          <h3 id="qrTitle">Cột X</h3>
+          <div id="qrGraphic" class="qr-graphic"></div>
+          <code id="qrValue"></code>
+          <p id="qrPosition"></p>
+          <div class="qr-controls">
+            <button id="qrPrev" class="btn outline">◀ Trước</button
+            ><button id="qrNext" class="btn primary">Tiếp ▶</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </body>
+</html>

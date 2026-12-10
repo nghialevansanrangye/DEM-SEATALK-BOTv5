@@ -1,0 +1,5 @@
+# Development checks only; not needed to run the app.
+black==26.10.1
+ruff==0.14.3
+coverage==7.18.0
+mypy==2.4.1

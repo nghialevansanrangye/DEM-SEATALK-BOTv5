@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>__DEM_WINDOW_TITLE__</title>
+    <link rel="stylesheet" href="/bot.css" />
+    <script src="/wms-manual.js" defer></script>
+    <script src="/bot.js?v=browser-login-1" defer></script>
+  </head>
+  <body>
+    <svg class="icon-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="dem-bot-avatar" viewBox="0 0 48 48">
+        <circle cx="24" cy="24" r="24" fill="#fff" />
+        <path d="m24 7 14 8v17L24 41 10 32V15Z" fill="#ffead8" />
+        <path d="m24 7 14 8-14 8-14-8Z" fill="#ffac65" />
+        <path d="M24 23v18l14-9V15Z" fill="#fb762b" />
+        <path d="m17 11 14 8v9l-7 4v-9L10 15Z" fill="#fff6ea" />
+        <path d="m10 15 14 8 14-8M24 23v18" fill="none" stroke="#bc4b12" stroke-width="1.7" stroke-linejoin="round" />
+        <circle cx="16.5" cy="26.5" r="1.6" fill="#913e19" />
+        <circle cx="21" cy="29" r="1.6" fill="#913e19" />
+        <path d="m15 31 6 3" fill="none" stroke="#913e19" stroke-width="1.7" stroke-linecap="round" />
+      </symbol>
+    </svg>
+    <aside
+      id="chat-panel"
+      class="chat-panel"
+      role="dialog"
+      aria-modal="false"
+      aria-labelledby="chat-title"
+      hidden
+    >
+      <header class="chat-header">
+        <svg class="chat-avatar" viewBox="0 0 48 48" aria-hidden="true"><use href="#dem-bot-avatar" /></svg>
+        <div id="chat-minimize" class="chat-heading" role="button" tabindex="0" aria-label="Thu nhỏ DEM Bot vào góc màn hình" title="Thu nhỏ DEM Bot">
+          <div class="chat-title-row">
+            <h2 id="chat-title">DEM Bot</h2>
+            <span id="chat-status" class="chat-status">Đang chờ</span>
+          </div>
+          <p>Trợ lý đối chiếu &amp; tra vị trí WMS</p>
+        </div>
+        <div class="chat-toolbar">
+          <button id="qc-open" type="button" title="QC hàng loạt · Quét mã">QC</button>
+          <button id="chat-settings" class="chat-icon-button" type="button" aria-label="Kết nối và trạng thái" title="Kết nối và trạng thái" aria-expanded="false" aria-controls="chat-settings-panel">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3-.6 2.3-2 .9-2.1-.7-2 3.4 1.6 1.7V13L3.3 15l2 3.4 2.2-.6 2 .9.5 2.3h4l.6-2.3 2-.9 2.1.7 2-3.4-1.6-1.7v-2.4l1.6-1.7-2-3.4-2.2.6-2-.9L14 3Z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+      </header>
+      <div id="chat-settings-panel" class="chat-settings-panel" hidden>
+        <section class="settings-section">
+          <h3>Kết nối WMS</h3>
+          <p id="chrome-state">Bot gọi API WMS trực tiếp, dùng cookie riêng cho hai kho.</p>
+          <div class="settings-actions">
+            <button id="login" type="button">Đăng nhập WMS</button>
+            <button id="logout-wms" type="button" class="secondary">Đăng xuất / Hủy đăng nhập</button>
+          </div>
+          <details>
+            <summary>Hỗ trợ kết nối</summary>
+            <button id="setup-api" type="button" class="quiet">Dán cURL / Cookie WMS</button>
+          </details>
+          <div class="settings-actions">
+            <button id="hide-wms" type="button" class="quiet">Quay lại bot</button>
+            <button id="check-wms" type="button" class="quiet">Kiểm tra WMS</button>
+          </div>
+          <p id="wms-login-state" aria-live="polite">Đang kết nối API WMS.</p>
+          <p id="wms-state" aria-live="polite">Đang đọc trạng thái…</p>
+          <div id="wms-check-result" class="settings-diagnostic" aria-live="polite"></div>
+          <button id="open-workbench" type="button" class="secondary">Mở DEM Workspace</button>
+        </section>
+        <section class="settings-section">
+          <h3>SeaTalk</h3>
+          <p id="inbound-state">Đang đọc trạng thái nhận lệnh.</p>
+          <p id="trigger-state"></p>
+        </section>
+        <section class="settings-section">
+          <div class="settings-section-title"><h3>Lượt kiểm tra gần nhất</h3><button id="refresh" type="button" class="quiet">Làm mới</button></div>
+          <div id="jobs">Chưa có lượt kiểm tra.</div>
+        </section>
+        <button id="quit-bot" type="button" class="quit-button">Thoát bot</button>
+      </div>
+      <section id="qc-panel" hidden aria-label="QC hàng loạt">
+        <header class="dem-ops-heading"><div><span class="qc-eyebrow">DEM OPERATIONS</span><h1>Trung tâm xử lý hàng hoàn</h1><p>QC &amp; Receiving <span>→</span> Cập nhật Sheet <span>→</span> Rack hàng Dame</p></div><span class="dem-ops-badge">VNDL + VNDB</span></header>
+        <details class="qc-pipeline" open><summary>02 — 03 · Cập nhật Sheet &amp; Rack Dame</summary>
+          <p>Bạn đóng rổ trên WMS, sau đó cập nhật Sheet cho đúng rổ. Kiểm tra Location_id trên Sheet trước khi rack. Good dừng ở Receiving.</p>
+          <article class="dem-site-card">
+            <div class="qc-tools">
+              <label>Kho<select id="flow-site"><option>VNDL</option><option>VNDB</option></select></label>
+              <label>Rổ Dame<input id="flow-basket" placeholder="Nhập mã rổ RIB…" autocomplete="off" /></label>
+              <label>Khoảng RI<select id="flow-period"><option value="7 ngày">7 ngày</option><option value="30 ngày" selected>30 ngày</option><option value="3 tháng">3 tháng</option></select></label>
+            </div>
+            <div class="dem-site-actions"><button data-flow="sheet" type="button">Cập nhật Sheet VNDL</button><button data-flow="rack" type="button">Rack VNDL</button></div>
+            <p id="flow-result" role="status">Sẵn sàng · Chọn kho và nhập rổ Dame đã đóng.</p>
+          </article>
+        </details>
+        <header class="qc-header"><div><span class="qc-eyebrow">DEM WORKSPACE / RETURN INBOUND</span><h1>QC hàng loạt</h1><p>01 Quét đơn &nbsp; → &nbsp; 02 Kiểm hàng &nbsp; → &nbsp; 03 Chạy cả lượt</p></div><button id="qc-back" type="button">Đóng bảng QC</button></header>
+        <div class="qc-layout"><aside class="qc-queue">
+        <h2>Danh sách chờ</h2>
+        <form id="qc-scan-form">
+          <label>Kho <select id="qc-site"><option>VNDL</option><option>VNDB</option></select></label>
+          <label>BẮN MÃ TẠI ĐÂY · F2 <input id="qc-awb" autocomplete="off" placeholder="Quét vận đơn hoặc SKU rồi Enter" required /></label>
+          <button type="submit">Nhận mã</button>
+        </form>
+        <div id="qc-orders"></div>
+        <div class="qc-tools"><input id="qc-search" placeholder="Tìm vận đơn, SKU, tên sản phẩm…" aria-label="Tìm trong bảng chờ" /><select id="qc-filter" aria-label="Lọc trạng thái"><option value="all">Tất cả</option><option value="missing">Chưa đủ</option><option value="ready">Đủ · chưa chạy</option><option value="error">Đơn lỗi</option><option value="done">Đã nhận vào rổ</option></select><button id="qc-export" type="button">Xuất bảng CSV</button></div>
+        <div id="qc-table-wrap"><table id="qc-table"><thead><tr><th>STT</th><th>LM Tracking Number</th><th>SKU / Sản phẩm</th><th>SL WMS</th><th>Đã khai báo</th><th>Good / Dame</th><th>Kiểm tra</th><th>Trạng thái WMS</th><th>Thao tác</th></tr></thead><tbody id="qc-table-body"></tbody></table></div>
+        </aside><main class="qc-editor"><h2 id="qc-current-order">Kiểm hàng trong đơn</h2><p>Click dòng để chọn · Chuột phải để sửa/copy · Quét SKU tăng 1 theo chất lượng đang chọn. Chỉ ghi WMS khi bấm Chạy cả lượt.</p>
+        <div class="qc-order-actions"><button id="qc-copy-awb" type="button">Copy vận đơn</button><button id="qc-copy-sku" type="button">Copy SKU</button><button id="qc-delete-order" type="button">Xóa đơn</button></div>
+        <div id="qc-entries"></div>
+        <form id="qc-item-form" hidden>
+          <label>Quét SKU <input id="qc-sku-scan" autocomplete="off" placeholder="Quét SKU rồi Enter" /></label>
+          <label>SKU trong đơn <select id="qc-sku"></select></label>
+          <p id="qc-item-summary"></p>
+          <div class="qc-grid">
+            <label>Số lượng <input id="qc-qty" type="number" min="1" step="1" value="1" required /></label>
+            <label>Chất lượng <select id="qc-kind"><option value="good">Good</option><option value="wh">Dame · WH</option><option value="3pl">Dame · 3PL</option></select></label>
+          </div>
+          <div id="qc-damage-fields" hidden>
+            <label>Mức hư hỏng <select id="qc-degree"><option value="100">Critical (91–100%)</option><option value="50">Major (41–50%)</option></select></label>
+            <label>Ghi chú QC <input id="qc-note" maxlength="150" /></label>
+            <label>Ghi chú Judging <input id="qc-judge-note" maxlength="150" /></label>
+          </div>
+          <button type="submit">Lưu SKU</button>
+          <button id="qc-good-all" type="button">Cả đơn Good</button>
+        </form>
+        </main></div><footer class="qc-footer">
+        <div class="qc-grid">
+          <label>Rổ Good <input id="qc-good-basket" placeholder="RIB…" autocomplete="off" /></label>
+          <label>Rổ Dame <input id="qc-dame-basket" placeholder="RIB…" autocomplete="off" /></label>
+        </div>
+        <p id="qc-summary"></p>
+        <div class="settings-actions"><button id="qc-run" type="button">Chạy cả lượt</button><button id="qc-clear" type="button">Xóa lượt</button></div>
+        <p id="qc-message" role="status" aria-live="polite"></p>
+        <p class="qc-footnote">QC → Judging → Receiving · Good và Dame vào hai rổ riêng · Bạn tự đóng rổ.</p></footer>
+      </section>
+      <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-relevant="additions">
+        <div id="chat-welcome" class="chat-welcome">
+          <h3><span aria-hidden="true">✦</span> Xin chào! Mình là <span>DEM Bot</span></h3>
+          <p>Mình giúp bạn đối chiếu tồn và tra vị trí WMS ngay tại đây. Chọn một lệnh bên dưới để bắt đầu.</p>
+          <div class="chat-features">
+            <div><span aria-hidden="true">▦</span><p><strong>Đối chiếu</strong><br />SKU, vị trí và Qty</p></div>
+            <div><span aria-hidden="true">⌖</span><p><strong>Tra vị trí</strong><br />Tồn WMS theo loc</p></div>
+            <div><span aria-hidden="true">⇄</span><p><strong>Hai kho</strong><br />VNDB và VNDL</p></div>
+            <div><span aria-hidden="true">☷</span><p><strong>Trạng thái</strong><br />Theo dõi lượt kiểm tra</p></div>
+          </div>
+          <p class="chat-welcome-note">Ví dụ: <code>check gap</code> hoặc <code>check loc VNDL-…</code></p>
+        </div>
+        <div id="command-result"></div>
+      </div>
+      <p id="message" class="chat-notice" role="status"></p>
+      <details id="chat-command-library" class="chat-command-library">
+        <summary>Chức năng bot · Chọn để sửa câu lệnh</summary>
+        <div class="chat-command-list" aria-label="Danh sách chức năng">
+          <button type="button" data-command-template="check gap">
+            <strong>Đối chiếu hai kho</strong><span>check gap</span>
+          </button>
+          <button type="button" data-command-template="đối chiếu VNDB">
+            <strong>Đối chiếu VNDB</strong><span>đối chiếu VNDB</span>
+          </button>
+          <button type="button" data-command-template="đối chiếu VNDL">
+            <strong>Đối chiếu VNDL</strong><span>đối chiếu VNDL</span>
+          </button>
+          <button type="button" data-command-template="check loc ">
+            <strong>Tra tồn theo vị trí</strong><span>check loc + mã vị trí</span>
+          </button>
+          <button type="button" data-command-template="cập nhật sheet">
+            <strong>Cập nhật Sheet hai kho</strong><span>Lọc RI · thêm vào Google Sheets</span>
+          </button>
+          <button type="button" data-command-template="trạng thái">
+            <strong>Xem trạng thái bot</strong><span>trạng thái</span>
+          </button>
+          <button type="button" data-command-template="trợ giúp">
+            <strong>Xem hướng dẫn lệnh</strong><span>trợ giúp</span>
+          </button>
+          <button type="button" data-command-template="tạo phiếu gửi mail">
+            <strong>Tạo phiếu gửi mail</strong><span>Điền Excel từ Google Sheets</span>
+          </button>
+          <button type="button" data-command-template="xác nhận gửi mail">
+            <strong>Xác nhận gửi mail</strong><span>Gửi file Excel đã tạo</span>
+          </button>
+        </div>
+      </details>
+      <form id="command-form" class="chat-composer">
+        <label for="command" class="sr-only">Nhập câu lệnh cho DEM Bot</label>
+        <input id="command" maxlength="512" placeholder="Nhập check gap hoặc check loc…" autocomplete="off" required />
+        <button id="chat-send" type="submit">Gửi <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 3-7 18-4-8-8-4 19-6ZM10 13 21 3" /></svg></button>
+      </form>
+    </aside>
+    <button id="chat-launcher" class="chat-launcher" type="button" aria-controls="chat-panel" aria-expanded="false" aria-label="Mở khung chat DEM Bot">
+      <svg class="chat-avatar" viewBox="0 0 48 48" aria-hidden="true"><use href="#dem-bot-avatar" /></svg>
+      <span id="chat-launcher-status" class="chat-presence" aria-hidden="true"></span>
+    </button>
+    <span id="launcher-message" class="sr-only" role="alert"></span>
+  </body>
+</html>

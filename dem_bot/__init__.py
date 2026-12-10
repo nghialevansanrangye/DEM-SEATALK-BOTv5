@@ -1,0 +1,3 @@
+"""DEM bot: independent WMS automation and notification application."""
+
+__version__ = "0.1.0"

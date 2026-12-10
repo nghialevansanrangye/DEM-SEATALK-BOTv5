@@ -1,0 +1,17 @@
+[tool.black]
+line-length = 100
+target-version = ['py310']
+include = '\.py$'
+
+[tool.ruff]
+target-version = 'py310'
+extend-exclude = ['build', 'dist', 'data', 'backups', 'exports']
+
+[tool.ruff.lint]
+select = ['F', 'E4', 'E7', 'E9']
+
+[tool.mypy]
+files = ['dem_bot/onhand_report.py', 'dem_bot/wms_sessions.py', 'dem_bot/ri_putaway.py', 'dem_bot/ri_putaway_store.py', 'dem_bot/ri_qc.py', 'dem_bot/reconcile_bot.py', 'dem_bot/direct_wms.py', 'dem_bot/qc_repository.py', 'dem_bot/report_jobs.py', 'dem_bot/ri_import_store.py', 'dem_bot/ri_sheet_records.py', 'dem_bot/errors.py', 'dem_bot/mail_workbook.py', 'dem_bot/wms_identity.py', 'dem_tool/context.py', 'dem_tool/repository.py', 'dem_bot/arriving.py', 'dem_bot/arriving_repository.py', 'dem_bot/arriving_wms.py', 'dem_bot/arriving_files.py']
+follow_imports = 'skip'
+ignore_missing_imports = true
+check_untyped_defs = true

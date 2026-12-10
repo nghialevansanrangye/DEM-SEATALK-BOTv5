@@ -1,0 +1,17 @@
+BẢN SỬA GỬI MAIL THEO THÁNG TRONG WH
+
+1. Tắt Bot.
+2. Giải nén rồi chép đè các tệp vào thư mục có MO_BOT.bat. Giữ nguyên thư mục data.
+3. Chạy CAU_HINH_GUI_MAIL.bat một lần, nhập lại đầy đủ danh sách tài khoản Gmail gửi đang dùng và cấp thêm quyền Gmail để bot gắn nhãn WH. Không cần cấu hình lại Google Sheets hoặc file mẫu.
+4. Mở MO_BOT.bat.
+5. Gửi: tạo phiếu gửi mail
+6. Kiểm tra phiếu rồi gửi: xác nhận gửi mail
+Có thể dùng các lệnh này trong Bot hoặc SeaTalk.
+
+Khi đã có luồng đúng tháng/năm trong WH, bot Reply all thư mới nhất của tháng đó và cộng thêm email đã thiết lập trong bot.
+Khi chưa có luồng, bot tự tạo thư đầu tiên (ví dụ tiêu đề tháng 12.2026), gửi đến danh sách email thiết lập và gắn WH. Các lần gửi sau tiếp tục cùng tháng.
+Nếu Gmail đã xác nhận gửi nhưng thao tác gắn WH lỗi, bot vẫn lưu trạng thái đã gửi và mã luồng để tránh gửi lại.
+
+Khi phiếu chưa gửi, có thể tạo lại ngay; bot đọc lại dữ liệu và chỉ gửi bản mới nhất khi xác nhận. Khi bot đang gửi thì chờ kết quả trước khi tạo lại. Sau khi gửi thành công, bot tự dọn các file Excel phát sinh, gồm bản cũ và bản lỗi; chỉ giữ file mẫu gốc. Phiếu khác còn đang chờ xác nhận hợp lệ hoặc đang gửi được giữ tạm cho đến khi xử lý xong. Nếu file đang mở hoặc không có quyền xóa, bot báo chưa dọn hết, không gửi lại email.
+
+Đã kiểm thử ngoại tuyến; chưa gửi thử qua Gmail thật.

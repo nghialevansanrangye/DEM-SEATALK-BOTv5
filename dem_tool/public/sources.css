@@ -1,0 +1,107 @@
+/* Optional sources popup; the main screen stays focused on product work. */
+.source-dialog-trigger {
+  margin-left: auto;
+  align-self: center;
+  border: 1px solid #dbe5df;
+  border-radius: 6px;
+  background: white;
+  color: #6c8375;
+  font-size: 12px;
+  padding: 7px 12px;
+  cursor: pointer;
+}
+.source-dialog {
+  border: 1px solid #d8e4dc;
+  border-radius: 12px;
+  width: min(1120px, 94vw);
+  height: min(850px, 92dvh);
+  max-height: 92dvh;
+  padding: 0;
+  box-shadow: 0 20px 90px #163a2b40;
+  color: #243e2d;
+  background: #f7faf8;
+}
+.source-dialog::backdrop {
+  background: #162d2359;
+  backdrop-filter: blur(2px);
+}
+.source-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.source-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 24px;
+  background: white;
+  border-bottom: 1px solid #e0e8e3;
+  flex-shrink: 0;
+}
+.source-dialog-head h2 {
+  margin: 0;
+  font-size: 19px;
+  color: #245f3f;
+}
+.source-dialog-head small {
+  display: block;
+  color: #8a9e90;
+  font-size: 11px;
+  margin-top: 4px;
+}
+.source-dialog-body {
+  padding: 0 0 20px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.source-dialog .source-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  padding: 0 23px 20px;
+}
+.source-dialog .source-card {
+  padding: 19px;
+  min-width: 0;
+}
+.source-dialog .source-preview {
+  margin: 0 23px 4px;
+}
+.source-dialog .preview-scroll {
+  max-height: 260px;
+}
+.source-dialog .source-card > details {
+  font-size: 12px;
+}
+.sync-status {
+  font-size: 11px !important;
+  line-height: 1.7;
+  color: #658370 !important;
+}
+.source-dialog .cell-list-controls {
+  gap: 11px;
+}
+.source-dialog .source-card > small {
+  display: block;
+}
+@media (max-width: 700px) {
+  .source-dialog {
+    width: 96vw;
+    height: 94dvh;
+    max-height: 94dvh;
+  }
+  .source-dialog .source-grid {
+    grid-template-columns: 1fr;
+    padding: 0 14px 16px;
+  }
+  .source-dialog-head {
+    padding: 15px;
+  }
+  .source-dialog .source-preview {
+    margin: 0 14px;
+  }
+  .source-dialog-trigger {
+    font-size: 11px;
+    padding: 7px 9px;
+    margin-right: 7px;
+  }
+}

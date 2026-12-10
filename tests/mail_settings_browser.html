@@ -1,0 +1,42 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><title>Gmail settings offline regression</title>
+<dialog id="demSettings" open><section data-section="email"></section></dialog><pre id="result">Running</pre>
+<script>
+const calls = [];
+let fail = false;
+let hold = false;
+let release;
+window.fetch = async (url, options) => {
+  const [action, payload] = JSON.parse(options.body).args;
+  calls.push({url, action, payload});
+  if (hold) await new Promise(resolve => { release = resolve; });
+  return {ok: true, json: async () => fail ? {ok:false,message:'Offline expected error'} : action === 'list' ? {
+    ok:true, data:{sender:'test@example.com',choices:[{choice:'abcdef1234567890',subject:'<img src=x onerror=alert(1)>',from:'from@example.com',to:'to@example.com',cc:''}]}
+  } : {ok:true,message:'Đã chọn. Chưa gửi thư.'}};
+};
+</script>
+<script src="../dem_tool/public/mail-settings.js"></script>
+<script>
+(async () => {
+  const form = document.querySelector('form');
+  const status = document.querySelector('[role=status]');
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  const submit = () => form.dispatchEvent(new Event('submit', {cancelable:true}));
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  try {
+    submit(); submit(); await tick();
+    check(calls.length === 1, 'Double submit must be ignored');
+    check(!document.querySelector('img'), 'Subject must be plain text');
+    check(document.querySelector('.mail-thread-choices').textContent.includes('<img'), 'Subject visible');
+    document.querySelector('.mail-thread-choices button').click(); await tick();
+    check(calls[1].action === 'select' && status.textContent.includes('Chưa gửi'), 'Select only');
+    check(!document.querySelector('.mail-thread-choices button'), 'Offers cleared');
+    fail = true; submit(); await tick();
+    check(status.textContent === 'Offline expected error', 'Safe API error visible');
+    fail = false; hold = true; submit();
+    document.querySelector('dialog').dispatchEvent(new Event('close'));
+    release(); await tick();
+    check(!document.querySelector('.mail-thread-choices button') && status.textContent === '', 'Closed dialog ignores late response');
+    document.querySelector('#result').textContent = 'PASS: duplicate submit, safe text, account selection, API error, late response';
+  } catch (error) { document.querySelector('#result').textContent = 'FAIL: ' + error.message; }
+})();
+</script></html>

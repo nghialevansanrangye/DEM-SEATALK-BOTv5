@@ -1,0 +1,5 @@
+keyring>=25,<27
+requests>=2.32,<3
+google-auth-oauthlib>=1.2,<2
+websocket-client>=1.8,<2
+qrcode[pil]>=7.4

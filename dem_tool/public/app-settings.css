@@ -1,0 +1,41 @@
+#demSettings{box-sizing:border-box;width:min(980px,calc(100vw - 40px));max-width:none;height:min(760px,calc(100dvh - 40px));max-height:none;padding:0;border:1px solid #dce7e2;border-radius:18px;color:#203e33;background:#f7faf8;box-shadow:0 24px 90px #102d3440;overflow:hidden;font:14px/1.5 "Segoe UI",sans-serif}
+#demSettings[open]{display:flex;flex-direction:column}
+#demSettings::backdrop{background:#102e385c;backdrop-filter:blur(4px)}
+#demSettings *{box-sizing:border-box}
+#demSettings .settings-header{display:flex;align-items:center;justify-content:space-between;padding:24px 30px;background:white;border-bottom:1px solid #e1eae5;flex:none}
+#demSettings .settings-eyebrow{font-size:10px;font-weight:700;letter-spacing:2px;color:#278367}
+#demSettings h2{font-size:24px;line-height:1.3;margin:4px 0}
+#demSettings h3{font-size:21px;margin:0 0 6px}
+#demSettings h4{font-size:15px;margin:0 0 14px}
+#demSettings p{margin:6px 0 16px}
+#demSettings .settings-header p{color:#73867c;margin:0}
+#demSettings .settings-close{border:1px solid #dce6e0;background:white;border-radius:10px;width:36px;height:36px;font-size:24px;color:#567366;cursor:pointer}
+#demSettings .settings-layout{display:flex;flex:1;min-height:0;overflow:hidden}
+#demSettings .settings-nav{width:202px;flex:none;padding:24px 14px;border-right:1px solid #e1eae5;display:flex;flex-direction:column;gap:6px}
+#demSettings .settings-nav button{padding:12px 14px;text-align:left;border:0;border-radius:8px;background:transparent;color:#597064;font:inherit;cursor:pointer}
+#demSettings .settings-nav button[aria-current=page]{background:#e0f0e8;color:#146345;font-weight:650}
+#demSettings #appVersion{margin-top:auto;padding:20px 12px 0;font-size:11px;color:#7b8c83}
+#demSettings .settings-content{flex:1;min-width:0;padding:26px 30px;overflow-y:auto;scrollbar-gutter:stable}
+#demSettings [hidden]{display:none!important}
+#demSettings .settings-muted{color:#73867c;font-size:13px}
+#demSettings .settings-card{background:#fff;border:1px solid #dfe9e3;border-radius:12px;padding:20px;margin:18px 0}
+#demSettings .settings-path{overflow-wrap:anywhere;font-family:Consolas,monospace;font-size:12px;background:#f6f8f7;padding:12px;border-radius:6px}
+#demSettings .settings-services{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:20px 0}
+#demSettings .settings-service{display:flex;flex-direction:column;align-items:flex-start;gap:10px;border:1px solid #dfe9e3;border-radius:10px;background:white;padding:16px}
+#demSettings .settings-badge{font-size:11px;color:#8a6a2e;background:#faf2df;border-radius:20px;padding:3px 9px}
+#demSettings .settings-badge.configured{color:#216e4e;background:#e4f3e9}
+#demSettings .settings-fields{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+#demSettings .settings-field{display:flex;flex-direction:column;gap:7px;min-width:0;margin-bottom:16px;font-size:13px;font-weight:600}
+#demSettings .settings-fields .settings-field{margin:0}
+#demSettings .settings-wide{grid-column:1/-1}
+#demSettings input,#demSettings textarea{display:block;width:100%;min-width:0;padding:11px 12px;border:1px solid #cfded5;border-radius:8px;background:#fff;color:#234333;font:400 14px/1.5 "Segoe UI",sans-serif;box-shadow:none}
+#demSettings textarea{resize:vertical;min-height:100px;max-height:220px}
+#demSettings input:focus,#demSettings textarea:focus,#demSettings button:focus-visible{outline:2px solid #2b986d;outline-offset:2px}
+#demSettings input::placeholder,#demSettings textarea::placeholder{color:#94a198}
+#demSettings .settings-step{display:inline-grid;place-items:center;width:25px;height:25px;background:#e4f2eb;color:#1b7953;border-radius:50%;margin-right:6px;font-size:12px}
+#demSettings .settings-actions{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}
+#demSettings .btn{min-height:38px;padding:9px 15px;border-radius:8px;white-space:normal;font-size:13px;cursor:pointer}
+#demSettings .btn:disabled{cursor:not-allowed;opacity:.5}
+#demSettings .settings-footer{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:16px 26px;background:white;border-top:1px solid #e1eae5;flex:none;font-size:12px;color:#657c6d}
+#demSettings .settings-footer .btn{flex:none}
+@media(max-width:650px){#demSettings{width:calc(100vw - 16px);height:calc(100dvh - 16px)}#demSettings .settings-layout{flex-direction:column}#demSettings .settings-nav{width:100%;flex-direction:row;padding:10px;gap:4px;border-right:0;border-bottom:1px solid #e1eae5}#demSettings #appVersion{display:none}#demSettings .settings-nav button{padding:9px;font-size:12px}#demSettings .settings-content{padding:20px 16px}#demSettings .settings-header{padding:18px}#demSettings .settings-fields{grid-template-columns:1fr}#demSettings .settings-wide{grid-column:auto}#demSettings .settings-footer{padding:12px 16px}}
