@@ -169,7 +169,6 @@ class HandoverTests(unittest.TestCase):
         ):
             handover.read_received("unused", date(2026, 11, 19))
 
-    @unittest.skipUnless(handover.TEMPLATE.is_file(), "Local customer template unavailable")
     def test_template_comparison_and_preservation(self):
         content = handover.TEMPLATE.read_bytes()
         result = handover.fill_template(
@@ -200,7 +199,9 @@ class HandoverTests(unittest.TestCase):
                 ):
                     self.assertEqual(original.read(name), updated.read(name), name)
             self.assertNotIn("xl/calcChain.xml", updated.namelist())
-            original_root = original.read(changed).split(b"<sheetData")[0]
+            original_root = handover.re.split(
+                rb"<(?:[A-Za-z_][\w.-]*:)?sheetData\b", original.read(changed), maxsplit=1
+            )[0]
             self.assertTrue(updated.read(changed).startswith(original_root))
             root = handover.ET.fromstring(updated.read(changed))
             cells = {c.get("r"): c for c in root.iter(handover.M + "c")}

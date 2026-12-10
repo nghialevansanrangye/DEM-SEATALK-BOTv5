@@ -17,10 +17,10 @@ from .ri_sheet import open_session, _get
 from .spreadsheet_io import read_xlsx, xlsx_sheet_names, M
 from .performance import measure
 
-from .source_settings import sheet_id as configured_sheet_id, read as read_sources
+from .source_settings import sheet_id as configured_sheet_id
 
 GID = 606998791
-TEMPLATE = Path.home() / "Desktop" / "VND-BBBG-SPX-08-11-2026.xlsx"
+TEMPLATE = Path(__file__).resolve().parents[1] / "templates" / "SPX_handover_template.xlsx"
 TRACKING = re.compile(r"SPXVN[0-9]+[A-Z]*", re.I)
 
 
@@ -251,7 +251,7 @@ def fill_template(content, sent, received, day, excluded_extra=()):
         # Preserve the worksheet root verbatim: mc:Ignorable refers to namespace
         # prefixes that ElementTree otherwise renames or drops during serialization.
         updated_sheet, replacements = re.subn(
-            rb"<sheetData\b[^>]*>.*?</sheetData>",
+            rb"<(?:[A-Za-z_][\w.-]*:)?sheetData\b[^>]*>.*?</(?:[A-Za-z_][\w.-]*:)?sheetData>",
             lambda _: ET.tostring(sheet_data, encoding="utf-8"),
             original_sheet,
             flags=re.S,
@@ -330,11 +330,10 @@ def run(data_dir, day=None, owner=None):
         for code in candidates
         if handover_spx._state(statuses.get(code, "unknown")) not in ("returned", "other")
     )
-    template_path = read_sources(data_dir).get("handover_template_path")
-    template = Path(template_path) if template_path else TEMPLATE
+    template = TEMPLATE
     if not template.is_file():
         raise mail.MailReportError(
-            "Không tìm thấy file mẫu VND-BBBG-SPX-08-11-2026.xlsx trên Desktop."
+            "Thiếu mẫu đối soát SPX tích hợp trong ứng dụng."
         )
     content = fill_template(template.read_bytes(), sent, received, day, excluded_extra=excluded)
     folder = Path(data_dir) / "handover" / (day.isoformat() + "-" + uuid.uuid4().hex[:10])

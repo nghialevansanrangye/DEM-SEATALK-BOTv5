@@ -30,7 +30,6 @@ PUBLIC_ASSETS = frozenset(
         "boot.js",
         "qc-state.js",
         "qc-mode.js",
-        "raw-scanner.js",
         "chat-mode.js",
         "chat-mode.css",
         "app-settings.js",

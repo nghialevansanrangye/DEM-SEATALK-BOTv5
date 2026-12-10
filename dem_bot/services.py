@@ -64,7 +64,9 @@ class BotServices:
 
     def execute(self, text):
         try:
-            request = self.registry.parse(text)
+            from .natural_commands import resolve
+
+            _, request = resolve(text, self.registry)
         except CommandError as error:
             return {"ok": False, "command": None, "code": error.code, "message": str(error)}
         handler = self._handlers.get(request.command_id)

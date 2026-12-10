@@ -40,7 +40,6 @@ API_METHODS = frozenset(
         "mail_threads",
         "save_qc_scan_state",
         "arriving",
-        "raw_scanner",
     }
 )
 

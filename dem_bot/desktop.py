@@ -35,15 +35,6 @@ class DesktopController:
         self.qc_window = None
         self._transport = self._pending_transport = None
         self._wms_check = None
-        from .raw_scanner import RawScanner
-
-        self._raw_scanner = RawScanner(
-            lambda: [
-                self.runtime.access.window_title,
-                self.runtime.access.bot_window_title,
-                self.runtime.access.qc_window_title,
-            ]
-        )
         self._connect_lock = threading.RLock()
         self._login_config = None
         self._window_lock = threading.RLock()
@@ -99,7 +90,6 @@ class DesktopController:
             "mail_threads": self.mail_threads,
             "save_qc_scan_state": self.save_qc_scan_state,
             "arriving": self.arriving,
-            "raw_scanner": self._raw_scanner.request,
         }
         try:
             return handlers[method](*args)
@@ -1030,7 +1020,6 @@ class DesktopController:
                 self._login_config = None
                 self._cancel_browser_login()
         wms_sessions.unregister_session_initializer(self.runtime.owner, self.ensure_wms)
-        self._raw_scanner.close()
         with self._check_lock:
             if self._wms_check is not None:
                 self._wms_check.stop()

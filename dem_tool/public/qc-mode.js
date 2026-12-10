@@ -55,7 +55,7 @@
   function syncControls(){
     const batchActive=runningQc||(draft?.running_orders||[]).length>0;
     root.querySelectorAll('input,button,select').forEach(n=>{
-      n.disabled=(busy&&!n.dataset.rawScanner&&!['qCode','qCopy','qCopySku','qSearch','qArriving'].includes(n.id))||
+      n.disabled=(busy&&!['qCode','qCopy','qCopySku','qSearch','qArriving'].includes(n.id))||
         (batchActive&&['qRun','qSite','qClear','qGood','qDame','qSheet','qRack'].includes(n.id));
       if((n.classList.contains('qDeleteOrder')||n.classList.contains('qEnough'))&&orderRunning(n.closest('tr')?.dataset.awb))n.disabled=true;
     });
