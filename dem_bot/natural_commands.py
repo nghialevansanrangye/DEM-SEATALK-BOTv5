@@ -11,6 +11,15 @@ ALLOWED_AI = frozenset({
 })
 
 
+class ReviewRequired(CommandError):
+    def __init__(self, command):
+        self.command = command
+        super().__init__(
+            "review_required",
+            f"Tôi hiểu yêu cầu là: {command}\nTrả lời 'đúng' trong cùng luồng để chạy. Hết hạn sau 5 phút.",
+        )
+
+
 def local_day():
     return datetime.now(timezone(timedelta(hours=7))).date()
 
@@ -23,7 +32,9 @@ def natural_text(text, today=None):
         value = re.sub(r"\b" + phrase + r"\b", (today - timedelta(days=days)).strftime("%d/%m/%Y"), value)
     value = re.sub(r"\bkho (?:l|vndl)\b", "vndl", value)
     value = re.sub(r"\bkho (?:b|vndb)\b", "vndb", value)
-    value = re.sub(r"^(?:ban |bot )?(?:hay |vui long )", "", value)
+    value = re.sub(r"\bsheet l\b", "sheet vndl", value)
+    value = re.sub(r"\bsheet b\b", "sheet vndb", value)
+    value = re.sub(r"^(?:(?:ban|bot) (?:hay |vui long )?|hay |vui long )", "", value)
     value = re.sub(r" (?:giup toi|cho toi|giup minh|nhe|nha|voi)[.!?]*$", "", value)
     value = re.sub(r"^(?:do|day|dua du lieu len|cap nhap) sheet\b", "cap nhat sheet", value)
     value = re.sub(r"^check gap (vndl|vndb)\b", r"doi chieu \1", value)
@@ -40,7 +51,20 @@ def eligible(text):
         plain = normalize_text(text)
     except CommandError:
         return False
-    return bool(re.search(r"\b(mail|email|sheet|ri|qc|spx|gap|ton|doi soat|trang thai|tro giup)\b", plain))
+    return bool(re.search(r"\b(mail|email|bao cao|sheet|ri|qc|rack|spx|gap|ton|doi soat|trang thai|tro giup)\b", plain))
+
+
+def looks_like_request(text):
+    """Reject incidental mentions of a keyword in a group conversation."""
+    try:
+        plain = normalize_text(text)
+    except CommandError:
+        return False
+    return bool(re.match(
+        r"^(?:(?:ban|bot) )?(?:(?:hay|vui long) )?"
+        r"(?:check|doi|kiem|tra|cap|sheet|do|day|dua|gui|tao|lam|tim|lay|xuat|"
+        r"help|tro|trang|bao|mail|email|qc|ri|rack|spx)\b", plain,
+    )) and eligible(text)
 
 
 def _clarify(message):
@@ -49,6 +73,8 @@ def _clarify(message):
 
 def resolve(text, registry, interpreter=None, today=None):
     """Exact commands always win. Unknown text alone can reach the AI adapter."""
+    if normalize_text(text) in {"rack vndl", "rack vndb"}:
+        _clarify("Bạn chưa nhập mã rổ. Ví dụ: rack VNDL RIB00302 hoặc rack VNDB RIB00302. Chưa thực hiện rack.")
     try:
         return text, registry.parse(text)
     except CommandError as error:
@@ -57,8 +83,14 @@ def resolve(text, registry, interpreter=None, today=None):
         original_error = error
     normalized = natural_text(text, today)
     # Negation, alternatives and compound requests require clarification.
-    if re.search(r"\b(khong|dung|chua|khoan|hoac|ngoai tru)\b|[;\n]", normalized):
+    if re.search(r"\b(khong|dung|chua|khoan|hoac|ngoai tru|sau do|roi|dong thoi|va)\b|[;\n]", normalized):
         raise original_error
+    if normalized in {"rack", "rack vndl", "rack vndb"}:
+        _clarify(
+            "Bạn muốn rack rổ nào? Hãy nhập cả kho và mã rổ, ví dụ: rack VNDL RIB00302 "
+            "hoặc rack VNDB RIB00302. Rack dùng SKU, số lượng và location của lượt cập nhật Sheet mới nhất. "
+            "Chưa thực hiện rack."
+        )
     try:
         request = registry.parse(normalized)
     except CommandError as error:
@@ -70,8 +102,11 @@ def resolve(text, registry, interpreter=None, today=None):
         _clarify("Thao tác này cần dùng lệnh xác nhận hoặc nút thao tác hiện có trong DEM.")
     if normalized in ("gui bao cao", "gui thu", "gui mail bao cao"):
         _clarify("Bạn muốn gửi báo cáo WH hay đối soát SPX? Ví dụ: gửi mail WH / gửi mail SPX hôm qua.")
-    if not eligible(text):
+    if not looks_like_request(text):
         raise original_error
+    # A model must never reinterpret opaque filters, damage details or QC scans.
+    if "=" in normalized or re.search(r"\b(qc|ri|rack)\b", normalized):
+        _clarify("Câu này có mã hoặc bộ lọc cần giữ nguyên; hãy dùng mẫu lệnh trong trợ giúp.")
     if interpreter is None:
         from .command_ai import interpret
 
@@ -101,18 +136,26 @@ def resolve(text, registry, interpreter=None, today=None):
     sites = set(re.findall(r"\bvnd[bl]\b", normalized))
     if sites != set(re.findall(r"\bvnd[bl]\b", canonical)):
         _clarify("Chưa xác định đúng kho; bạn muốn VNDL, VNDB hay cả hai?")
+    if request.command_id == "location.check":
+        locations = re.findall(r"\bvnd[bl]-[a-z0-9_-]+\b", normalized)
+        if locations != [request.location.lower()]:
+            _clarify("Mã location chưa khớp chính xác; chưa tra cứu.")
     if request.command_id == "report.export" and not sites:
         _clarify("Bạn muốn cập nhật Sheet VNDL hay VNDB?")
-    # Explicit filter text is opaque: an AI must not drop, add or reinterpret conditions.
-    if "=" in normalized or "=" in canonical:
-        left = re.search(r"\S+(?: \S+)*=.*", normalized)
-        right = re.search(r"\S+(?: \S+)*=.*", canonical)
-        if not left or not right or normalized.split("=", 1)[1] != canonical.split("=", 1)[1]:
-            _clarify("Bộ lọc chưa được giữ nguyên; hãy ghi điều kiện dạng Tên cột=giá trị.")
-        # Require the full filter expression to appear literally in the user's text.
-        filter_start = canonical.rfind(" ", 0, canonical.index("=")) + 1
-        if canonical[filter_start:] not in normalized:
-            _clarify("Tên bộ lọc chưa khớp; chưa thực hiện thao tác.")
-    # AI interpretations are reviewable; rerunning the shown canonical command uses
-    # normal channel permissions and existing confirmation flows, without a bypass token.
-    _clarify(f"Tôi hiểu yêu cầu là: {command}\nGửi lại lệnh trên để thực hiện đúng nội dung này.")
+    if "=" in canonical:
+        _clarify("AI không được tự thêm điều kiện lọc; hãy ghi rõ Tên cột=giá trị.")
+    if "spx" in normalized and request.command_id != "handover.compare":
+        _clarify("Yêu cầu SPX chưa được hiểu đúng; chưa thực hiện thao tác.")
+    if request.command_id == "email.prepare" and not re.search(r"\bwh\b", normalized):
+        _clarify("Bạn muốn chuẩn bị mail báo cáo WH hay đối soát SPX?")
+    if re.search(r"\b(sheet|ri)\b", normalized) and request.command_id != "report.export":
+        _clarify("Yêu cầu cập nhật Sheet/RI chưa được hiểu đúng; chưa thực hiện thao tác.")
+    if re.search(r"\b(gap|ton)\b", normalized) and request.command_id not in {
+        "inventory.reconcile", "inventory.reconcile_all", "location.check"
+    }:
+        _clarify("Yêu cầu đối chiếu tồn chưa được hiểu đúng; chưa thực hiện thao tác.")
+    # AI only drafts/reads directly. WMS or Sheet writes and SeaTalk reports need
+    # a human review of the translated canonical command.
+    if request.command_id in {"inventory.reconcile", "inventory.reconcile_all", "report.export"}:
+        raise ReviewRequired(command)
+    return command, request

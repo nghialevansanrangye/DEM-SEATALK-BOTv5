@@ -317,7 +317,9 @@ def export_one(
     )
 
 
-def run(data_dir, site=None, done_date=None, return_3pl=None, filters=None, export_days=30):
+def run(data_dir, site=None, done_date=None, return_3pl=None, filters=None, export_days=30, restore=False, preview=False):
+    if restore and (site not in ("VNDL", "VNDB") or not (filters or {}).get("done")):
+        raise ReportError("Nhập lại cần một kho và ngày Done cụ thể.")
     if type(export_days) is not int or export_days not in (7, 30, 90):
         raise ReportError("Chỉ hỗ trợ xuất RI 7, 30 hoặc 90 ngày.")
     if filters is not None:
@@ -384,6 +386,10 @@ def run(data_dir, site=None, done_date=None, return_3pl=None, filters=None, expo
                 if filters is not None:
                     options["filters"] = filters
                 stage = "đọc/ghi Google Sheet"
+                if restore:
+                    options["restore"] = True
+                if preview:
+                    options["preview"] = True
                 with performance.measure(data_dir, "ri.sheet." + warehouse):
                     written = ri_sheet.append_report(data_dir, warehouse, content, **options)
                 # Keep failed imports for recovery, but remove successfully processed downloads.
@@ -410,6 +416,21 @@ def run(data_dir, site=None, done_date=None, return_3pl=None, filters=None, expo
                     if export_date
                     else f"RI {export_days} ngày — {message}"
                 )
+                if written.get("conflicts"):
+                    message += f" Cần đối chiếu {len(written['conflicts'])} dòng: " + " | ".join(
+                        f"{item['tracking']} / {item['sku']}: {item['reason']}"
+                        for item in written["conflicts"][:10]
+                    )
+                if written.get("preserved_count"):
+                    message += f" Giữ nguyên {written['preserved_count']} dòng đã sửa trên Sheet."
+                if written.get("restored_count"):
+                    message += f" Khôi phục {written['restored_count']} dòng đã xóa."
+                if preview:
+                    message = (f"{warehouse}: Xem trước — dự kiến thêm {written['count']} dòng, "
+                               f"trong đó khôi phục {written.get('restored_count', 0)} dòng; "
+                               f"giữ {written.get('existing_count', 0)} dòng hiện có; "
+                               f"cần đối chiếu {len(written.get('conflicts', []))} dòng. Chưa ghi Sheet. "
+                               + " | ".join(f"{r['tracking']} / {r['sku']}: {r['reason']}" for r in written.get('conflicts', [])[:10]))
                 if return_3pl:
                     message = f"Return 3PL {return_3pl} — {message}"
                 if filters is not None:

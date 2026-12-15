@@ -4,7 +4,7 @@ This is an explicit rule parser, not a language model. A new capability adds a
 CommandSpec and a service handler; channel adapters never execute user text.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 import re
 import unicodedata
@@ -82,6 +82,14 @@ class CommandRegistry:
 
     def parse(self, text):
         plain = normalize_text(text)
+        if plain.startswith("xem nhap lai sheet "):
+            request = self.parse(plain.removeprefix("xem "))
+            return replace(request, args={"restore": True, "preview": True})
+        if plain.startswith("nhap lai sheet "):
+            request = self.parse(plain.removeprefix("nhap lai "))
+            if request.command_id != "report.export" or not request.site or not (request.filters or {}).get("done"):
+                raise CommandError("invalid_filters", "Nhập lại cần một kho và Done=dd/mm/yyyy, ví dụ: nhập lại sheet VNDL 7 day Done=11/12/2026.")
+            return replace(request, args={"restore": True})
         matches = []
         for spec, patterns in self._specs.values():
             for pattern in patterns:
@@ -312,6 +320,8 @@ def default_registry():
                 "Lấy RI theo ngày hoặc 7/30/90 day và thêm vào Sheet. Không có điều kiện: Damage, có Box, Location RS/trống; có điều kiện: Damage và chỉ điều kiện đã nhập.",
                 (
                     "sheet VNDL 05/12/2026",
+                    "xem nhập lại sheet VNDL 7 day Done=11/12/2026",
+                    "nhập lại sheet VNDL 7 day Done=11/12/2026",
                     "sheet VNDB 7 day",
                     "sheet ALL 30 day",
                     "sheet VNDL 90 day",

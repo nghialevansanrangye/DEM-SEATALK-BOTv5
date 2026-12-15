@@ -18,12 +18,13 @@ from xml.etree.ElementTree import ParseError
 
 from . import mail_report as mail
 from .spx_handover_store import SourceCatalog
+from .spx_handover_trips import aggregate, trip_id
 
 VN = timezone(timedelta(hours=7))
 MAX_PAGES = 20
 MAX_MESSAGES = 2000
 HEADERS = {"subject", "from", "to", "cc", "message-id", "references", "date"}
-POLICY_VERSION = 1
+POLICY_VERSION = 2
 
 
 def _plain(value):
@@ -33,7 +34,8 @@ def _plain(value):
 
 def _original(subject):
     text = _plain(subject)
-    return not re.match(r"^(?:re|fw|fwd)\s*:", text) and bool(
+    text = re.sub(r"^(?:re\s*:\s*)+", "", text)
+    return not re.match(r"^(?:fw|fwd)\s*:", text) and bool(
         re.search(r"don hang tra shopee kho da nang\s*[_-]?\s*spx express\b", text)
     )
 
@@ -334,23 +336,14 @@ def read_sources(data_dir, day, *, gmail_get, extract_codes):
                         "sha256": value["sha256"],
                         "date_warning": warning,
                         "handover_date": day.isoformat(),
+                        "trip_id": trip_id(payload),
+                        "codes": value["codes"],
                     }
                     sources.append(source)
                     updates.append((ident, part_key, revision, value))
                     codes.update(value["codes"])
             if sources:
-                if len({s["sha256"] for s in sources}) > 1:
-                    raise mail.MailReportError(
-                        "Có nhiều file bàn giao SPX khác nhau cùng phù hợp ngày; chưa tự gộp hoặc chọn bản mới nhất. Cần xác định file đúng."
-                    )
-                if len({s["thread_id"] for s in sources}) != 1 or not sources[0]["thread_id"]:
-                    raise mail.MailReportError(
-                        "File SPX xuất hiện ở nhiều luồng mail hoặc thiếu luồng; chưa chọn nguồn Reply all."
-                    )
-                if len({s["message_id"] for s in sources}) > 1:
-                    raise mail.MailReportError(
-                        "Có nhiều thư gốc SPX cùng phù hợp; chưa xác định thư để Reply all."
-                    )
+                codes = aggregate(sources)
             catalog.commit_sync(day, updates, sources)
         except (sqlite3.Error, OSError):
             raise mail.MailReportError(

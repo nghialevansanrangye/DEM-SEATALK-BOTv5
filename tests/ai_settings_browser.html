@@ -1,0 +1,61 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><title>AI settings offline regression</title>
+<link rel="stylesheet" href="../dem_tool/public/app-settings.css">
+<link rel="stylesheet" href="../dem_tool/public/chat-mode.css">
+<button id="closeWorkspace">Đóng</button><select id="demMode"><option value="chat">Chat</option></select><main class="main"></main>
+<pre id="result">Running</pre>
+<script>
+const calls=[]; let fail=false;
+window.fetch=async(url,options)=>{
+  const args=JSON.parse(options.body).args; calls.push({url,args});
+  let result={ok:true,message:'OK'};
+  if(url.endsWith('/settings_status')) result={ok:true,configured:{sheet:false,sheet_write:false,email:false,seatalk:false},running:false};
+  if(url.endsWith('/application_info')) result={ok:true,version:'offline-test',packaged:false,wms_connected:false,data_directory:'Test only'};
+  if(url.endsWith('/gemini_settings')) result={ok:true,enabled:false,model:'gemini-test',has_key:false,message:'Saved'};
+  if(url.endsWith('/gemini_question')) result={ok:true,message:'<img src=x onerror=alert(1)>',code:'gemini_public'};
+  if(url.endsWith('/public_chat_history')) result={ok:true,messages:[{role:'user',text:'Previous public question'},{role:'bot',text:'Previous public answer'}]};
+  if(url.endsWith('/ai_settings')) result=fail?{ok:false,message:'Ollama chưa mở'}:{ok:true,enabled:true,model:'qwen3:4b',message:'AI local đã kết nối'};
+  if(url.endsWith('/execute')) result=args[0]==='trợ giúp'?{ok:true,data:{commands:[]}}:{ok:true,message:'<img src=x onerror=alert(1)>',code:'ai_chat'};
+  return {ok:true,json:async()=>result};
+};
+</script>
+<script src="../dem_tool/public/app-settings.js"></script>
+<script src="../dem_tool/public/ai-settings.js"></script>
+<script src="../dem_tool/public/chat-mode.js"></script>
+<script>
+(async()=>{
+ const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
+ const check=(condition,message)=>{if(!condition)throw Error(message);};
+ try {
+  await tick();
+  const model=document.querySelector('[data-ai=model]');
+  check(document.querySelector('[data-g=model]').type==='text','Model is not a password field');
+  check(document.querySelector('[data-g=key]').type==='text','API key does not advertise a login form');
+  check(document.querySelector('[data-g=key]').style.webkitTextSecurity==='disc','API key remains visually masked');
+  check(model.value==='qwen3:4b','Load local preferences');
+  document.querySelector('[data-ai=save]').click(); await tick();
+  check(calls.some(c=>c.args[0]==='save'&&c.args[1].model==='qwen3:4b'),'Save model');
+  fail=true; document.querySelector('[data-ai=check]').click();await tick();
+  check(document.querySelector('[data-ai=status]').textContent==='Ollama chưa mở','Check error visible');
+  check(!document.querySelector('[data-ai=check]').disabled,'Controls restored');
+  document.querySelector('#demMode').dispatchEvent(new Event('change')); await tick();
+  document.querySelector('#chatText').value='Xin chào';
+  document.querySelector('#chatComposer').dispatchEvent(new Event('submit',{cancelable:true}));await tick();
+  check(!document.querySelector('#chatMessages img'),'Model text is not HTML');
+  document.querySelector('[data-g=key]').value='test-secret-not-real';
+  document.querySelector('[data-g=save]').click();await tick();
+  check(document.querySelector('[data-g=key]').value==='','Secret cleared after save');
+  document.querySelector('#chatGemini').checked=true;
+  document.querySelector('#chatGemini').dispatchEvent(new Event('change')); await tick();
+  check(document.querySelector('#chatMessages').textContent.includes('Previous public question'),'Restore public conversation');
+  document.querySelector('#chatText').value='Explain SUM';
+  document.querySelector('#chatComposer').dispatchEvent(new Event('submit',{cancelable:true}));await tick();
+  check(calls.some(c=>c.url.endsWith('/gemini_question')&&c.args[0]==='Explain SUM'&&c.args[1]===true),'Explicit Gemini API');
+  check(document.querySelector('#chatGemini').checked,'Public mode persists for follow-up');
+  check(!document.querySelector('#chatMessages img'),'Gemini text is not HTML');
+  document.querySelector('#chatClear').click();await tick();
+  check(calls.some(c=>c.url.endsWith('/clear_conversation')),'Clear server context');
+  check(!document.querySelector('#chatMessages').children.length,'Clear visible messages');
+  document.querySelector('#result').textContent='PASS: local settings, Gemini key clearing, persistent public mode, isolated public API, safe text, clear context';
+ }catch(error){document.querySelector('#result').textContent='FAIL: '+error.message;}
+})();
+</script></html>

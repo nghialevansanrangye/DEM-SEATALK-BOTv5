@@ -29,23 +29,42 @@ def _identifier(value):
     )
 
 
+def _is_review_confirmation(text):
+    # Unaccented "dung" also means "dừng"; never treat it as approval.
+    return isinstance(text, str) and text.strip().casefold() == "đúng"
+
+
 def _parse_command(text, group):
     if not isinstance(text, str) or len(text) > 512:
         return None
     command = text.strip()
+    registry = default_registry()
     try:
-        default_registry().parse(command)
+        registry.parse(command)
         return " ".join(command.split())
     except CommandError:
-        if not group or not command.startswith("@"):
-            return None
-    for boundary in re.finditer(r"\s+", command):
-        candidate = command[boundary.end() :].strip()
+        pass
+    from .natural_commands import looks_like_request
+
+    if _is_review_confirmation(command):
+        return "đúng"
+
+    if not group and looks_like_request(command):
+        return " ".join(command.split())
+    if not group or not command.startswith("@"):
+        return None
+    candidates = [command[boundary.end() :].strip() for boundary in re.finditer(r"\s+", command)]
+    for candidate in candidates:
         try:
-            default_registry().parse(candidate)
+            registry.parse(candidate)
         except CommandError:
             continue
         return " ".join(candidate.split())
+    for candidate in candidates:
+        if looks_like_request(candidate):
+            return " ".join(candidate.split())
+        if _is_review_confirmation(candidate):
+            return "đúng"
     return None
 
 
@@ -53,6 +72,9 @@ class CommandInbox:
     def __init__(self, db, data_dir, owner, owner_resolver=None, privacy_url=None):
         self.db, self.data_dir, self.owner = db, Path(data_dir), owner
         self.owner_resolver, self.privacy_url = owner_resolver, privacy_url
+        from .conversation import Conversation
+
+        self.conversation = Conversation(self.data_dir)
         with closing(sqlite3.connect(db)) as cx, cx:
             reconcile_bot.initialize(cx)
             cx.execute("""CREATE TABLE IF NOT EXISTS seatalk_requests (
@@ -63,6 +85,11 @@ class CommandInbox:
                 detail TEXT NOT NULL DEFAULT '', actor_key TEXT NOT NULL DEFAULT '',
                 reply_group_id TEXT NOT NULL DEFAULT '',
                 reply_thread_id TEXT NOT NULL DEFAULT '')""")
+            cx.execute("""CREATE TABLE IF NOT EXISTS seatalk_command_reviews (
+                actor_key TEXT NOT NULL, group_id TEXT NOT NULL,
+                owner TEXT NOT NULL, thread_id TEXT NOT NULL,
+                command_text TEXT NOT NULL, expires_at REAL NOT NULL,
+                PRIMARY KEY(actor_key,group_id))""")
             columns = {row[1] for row in cx.execute("PRAGMA table_info(seatalk_command_jobs)")}
             # SQLite includes rowid in secondary indexes, preserving FIFO ties.
             cx.execute("""CREATE INDEX IF NOT EXISTS seatalk_jobs_state_received
@@ -98,6 +125,7 @@ class CommandInbox:
 
     def stop(self, timeout=5):
         self.stop_event.set()
+        self.conversation.clear()
         if self.thread is not None and self.thread is not threading.current_thread():
             self.thread.join(timeout)
         return self.thread is None or not self.thread.is_alive()
@@ -123,6 +151,43 @@ class CommandInbox:
                 "UPDATE seatalk_command_jobs SET state=?,detail=? WHERE request_key=? AND state='running'",
                 (state, detail, request_key),
             )
+
+    def _clear_review(self, actor_key, group_id):
+        with closing(sqlite3.connect(self.db)) as cx, cx:
+            cx.execute(
+                "DELETE FROM seatalk_command_reviews WHERE actor_key=? AND group_id=?",
+                (actor_key, group_id),
+            )
+
+    def _save_review(self, actor_key, group_id, owner, thread_id, command):
+        with closing(sqlite3.connect(self.db)) as cx, cx:
+            cx.execute(
+                "DELETE FROM seatalk_command_reviews WHERE expires_at<=?", (time.time(),)
+            )
+            cx.execute(
+                """INSERT INTO seatalk_command_reviews
+                   (actor_key,group_id,owner,thread_id,command_text,expires_at)
+                   VALUES(?,?,?,?,?,?) ON CONFLICT(actor_key,group_id) DO UPDATE SET
+                   owner=excluded.owner,thread_id=excluded.thread_id,
+                   command_text=excluded.command_text,expires_at=excluded.expires_at""",
+                (actor_key, group_id, owner, thread_id, command, time.time() + 300),
+            )
+
+    def _take_review(self, actor_key, group_id, owner, thread_id):
+        with closing(sqlite3.connect(self.db)) as cx, cx:
+            cx.execute("BEGIN IMMEDIATE")
+            row = cx.execute(
+                """SELECT command_text FROM seatalk_command_reviews
+                   WHERE actor_key=? AND group_id=? AND owner=? AND thread_id=?
+                   AND expires_at>?""",
+                (actor_key, group_id, owner, thread_id, time.time()),
+            ).fetchone()
+            if row:
+                cx.execute(
+                    "DELETE FROM seatalk_command_reviews WHERE actor_key=? AND group_id=?",
+                    (actor_key, group_id),
+                )
+            return row[0] if row else None
 
     @staticmethod
     def _format_response(command, result):
@@ -183,8 +248,8 @@ class CommandInbox:
         }
         try:
             command_id = default_registry().parse(command).command_id
-        except Exception:
-            return
+        except CommandError:
+            command_id = None
         if command_id in self._QUICK_COMMANDS:
             return
         ack_text = _ACK.get(command_id, f"⏳ Đang xử lý lệnh: {command}...")
@@ -206,7 +271,10 @@ class CommandInbox:
         # Gửi xác nhận tức thì để người dùng biết bot đã nhận lệnh
         self._send_ack(command, reply_group_id, reply_thread_id)
         try:
-            command_id = default_registry().parse(command).command_id
+            try:
+                exact_id = default_registry().parse(command).command_id
+            except CommandError:
+                exact_id = None
             owner = self.owner
             shared = self.owner_resolver is not None
             if shared:
@@ -222,12 +290,56 @@ class CommandInbox:
 
                     owner = resolved
                     services = BotServices(self.db, self.data_dir, owner, 50000, 20 * 1024 * 1024)
-                elif command_id not in ("help", "status", "workspace.open"):
+                elif exact_id not in ("help", "status", "workspace.open"):
                     result = {
                         "ok": False,
                         "message": "Chưa liên kết tài khoản SeaTalk hoặc tài khoản không có quyền thao tác.",
                     }
                     services = None
+            command_id = exact_id
+            chat_key = None
+            if services is not None and self.conversation.enabled():
+                from .conversation import account_scope
+
+                chat_key = (account_scope(self.data_dir, owner), actor_key, reply_group_id, reply_thread_id)
+                routed = self.conversation.route(chat_key, command, default_registry())
+                if isinstance(routed, dict):
+                    self._clear_review(actor_key, reply_group_id)
+                    result = routed
+                    services = None
+                else:
+                    command = routed
+            if services is not None:
+                from .natural_commands import ReviewRequired, resolve
+
+                if _is_review_confirmation(command):
+                    pending = self._take_review(
+                        actor_key, reply_group_id, owner, reply_thread_id
+                    )
+                    if pending is None:
+                        result = {"ok": False, "code": "review_missing",
+                                  "message": "Không có yêu cầu đang chờ trong luồng này hoặc đã quá 5 phút."}
+                        services = None
+                    else:
+                        command = pending
+                else:
+                    self._clear_review(actor_key, reply_group_id)
+
+                if services is not None:
+                    try:
+                        canonical, request = resolve(command, default_registry())
+                    except ReviewRequired as error:
+                        self._save_review(
+                            actor_key, reply_group_id, owner, reply_thread_id, error.command
+                        )
+                        result = {"ok": False, "code": error.code, "message": str(error)}
+                        services = None
+                    except CommandError as error:
+                        result = {"ok": False, "code": error.code, "message": str(error)}
+                        services = None
+                    else:
+                        command_id = request.command_id
+                        command = canonical
             if services is None:
                 pass
             elif command_id == "bot.restart":
@@ -285,6 +397,8 @@ class CommandInbox:
                 try:
                     if result is None:
                         result = services.execute(command)
+                        if chat_key is not None:
+                            self.conversation.remember(chat_key, command, result)
                 finally:
                     ri_qc.request_actor.reset(qc_actor_token)
                     reconcile_bot.reply_destination.reset(token)
@@ -292,7 +406,12 @@ class CommandInbox:
                     mail_report.authorize_seatalk_sender(self.db, owner, actor_key)
                 if not shared and command_id == "handover.compare" and result.get("ok"):
                     handover_mail.authorize_actor(self.data_dir, owner, actor_key)
-            if self.privacy_url:
+            if self.privacy_url and result.get("code") in {
+                "clarification_required", "unknown_command", "ai_not_configured",
+                "ai_unavailable", "ai_interpretation_failed", "ai_busy", "review_required", "review_missing", "ai_chat", "ai_review",
+            }:
+                response = "DEM Bot\n" + result.get("message", "Chưa hiểu yêu cầu.")
+            elif self.privacy_url:
                 response = (
                     "DEM Bot\n"
                     + ("Đã xử lý yêu cầu." if result.get("ok") else "Chưa thực hiện được yêu cầu.")
@@ -400,6 +519,19 @@ class CommandInbox:
             (text.get("plain_text") or text.get("content")) if isinstance(text, dict) else None,
             group,
         )
+        if command is None and self.conversation.enabled():
+            plain = (text.get("plain_text") or text.get("content")) if isinstance(text, dict) else None
+            if isinstance(plain, str) and 0 < len(plain.strip()) <= 512:
+                # Never turn ordinary group chatter into requests. Mention events
+                # are addressed to the bot by the authenticated SeaTalk transport.
+                context_actor = hashlib.sha256(
+                    (("group:" if group else "direct:") + actor).encode("utf-8")
+                ).hexdigest()
+                in_conversation = self.conversation.active_channel(
+                    context_actor, destination if group else "", message.get("thread_id", "")
+                )
+                if not group or event_type == GROUP_EVENT or in_conversation:
+                    command = plain.strip()
         if command is None:
             return "ignored"
         event_id, message_id = envelope.get("event_id"), message.get("message_id")
@@ -427,6 +559,22 @@ class CommandInbox:
         actor_key = hashlib.sha256(
             (("group:" if group else "direct:") + actor).encode("utf-8")
         ).hexdigest()
+        if _is_review_confirmation(command):
+            with closing(sqlite3.connect(self.db)) as cx:
+                if cx.execute(
+                    "SELECT 1 FROM seatalk_requests WHERE request_key=?", (request_key,)
+                ).fetchone():
+                    return "duplicate"
+                pending = cx.execute(
+                    """SELECT 1 FROM seatalk_command_reviews
+                       WHERE actor_key=? AND group_id=? AND thread_id=? AND expires_at>?""",
+                    (actor_key, reply_group_id, reply_thread_id, time.time()),
+                ).fetchone()
+            if pending is None and not (
+                self.conversation.enabled()
+                and self.conversation.active_channel(actor_key, reply_group_id, reply_thread_id)
+            ):
+                return "ignored"
         with closing(sqlite3.connect(self.db)) as cx, cx:
             cx.execute("BEGIN IMMEDIATE")
             inserted = cx.execute(
@@ -435,10 +583,15 @@ class CommandInbox:
             ).rowcount
             if not inserted:
                 return "duplicate"
-            if (
-                self.owner_resolver is None
-                and default_registry().parse(command).command_id == "inventory.reconcile_all"
-            ):
+            try:
+                exact_id = default_registry().parse(command).command_id
+            except CommandError:
+                exact_id = None
+            if self.owner_resolver is None and exact_id == "inventory.reconcile_all":
+                cx.execute(
+                    "DELETE FROM seatalk_command_reviews WHERE actor_key=? AND group_id=?",
+                    (actor_key, reply_group_id),
+                )
                 now = time.time()
                 for site in ("VNDB", "VNDL"):
                     reconcile_bot.enqueue(
@@ -466,9 +619,7 @@ class CommandInbox:
                 )
         # Local check gap bypasses the command worker, so acknowledge here
         # after the durable enqueue commits. Duplicate callbacks returned above.
-        if (
-            self.owner_resolver is None
-            and default_registry().parse(command).command_id == "inventory.reconcile_all"
-        ):
+        if self.owner_resolver is None and exact_id == "inventory.reconcile_all":
+            self.conversation.clear_actor_group(actor_key, reply_group_id)
             self._send_ack(command, reply_group_id, reply_thread_id)
         return "queued"

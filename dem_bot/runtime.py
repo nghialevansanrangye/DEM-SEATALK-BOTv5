@@ -41,6 +41,12 @@ class BotRuntime:
         self._lifecycle = threading.Lock()
         self._started = self._stopped = False
         self._arriving = None
+        from .conversation import Conversation
+
+        self.conversation = Conversation(self.data_dir)
+        from .public_conversation import PublicConversation
+        self.public_conversation = PublicConversation()
+        self._chat_account = None
         try:
             self.services = services_factory(
                 self.db, self.data_dir, self.owner, self.max_rows, self.max_bytes
@@ -137,7 +143,73 @@ class BotRuntime:
             return {"ok": False, "error": "Bot đã đóng."}
         if not isinstance(text, str) or not text.strip() or len(text) > 512:
             return {"ok": False, "error": "Nhập câu lệnh từ 1 đến 512 ký tự."}
-        return self.services.execute(text)
+        key = self._conversation_key()
+        routed = self.conversation.route(key, text, self.services.registry)
+        if self._stopped:
+            return {"ok": False, "error": "Bot đã đóng."}
+        if isinstance(routed, dict):
+            return routed
+        result = self.services.execute(routed)
+        if self.conversation.enabled():
+            self.conversation.remember(key, routed, result)
+        return result
+
+    def _conversation_key(self):
+        from .conversation import account_scope
+
+        key = account_scope(self.data_dir, self.owner)
+        if self._chat_account != key:
+            self.conversation.clear()
+            self.public_conversation.clear(forget=False)
+            self._chat_account = key
+        return ("desktop", key)
+
+    def clear_conversation(self):
+        scope = self._conversation_key()
+        self.public_conversation.clear_scope(self.data_dir, scope)
+        return self.conversation.clear()
+
+    def gemini_settings(self, action="status", values=None):
+        from .gemini_public import settings
+        if action in {"save", "delete"}:
+            self.public_conversation.clear(forget=False)
+        return settings(self.data_dir, action, values)
+
+    def public_chat_history(self):
+        return self.public_conversation.messages(self.data_dir, self._conversation_key())
+
+    def gemini_question(self, text, public_consent=False):
+        if self._stopped:
+            return {"ok": False, "message": "DEM đã đóng."}
+        scope = self._conversation_key()
+        self.conversation.clear(scope)
+        return self.public_conversation.ask(self.data_dir, scope, text, public_consent)
+
+    def ai_settings(self, action="status", values=None):
+        from . import ai_settings, local_ai
+
+        try:
+            if action == "save":
+                result = ai_settings.save(self.data_dir, values)
+                self.conversation.clear()
+                return result
+            config = ai_settings.read(self.data_dir)
+            if action == "status":
+                return {"ok": True, **config}
+            if action == "check":
+                from .conversation import SCHEMA
+
+                if values is not None:
+                    config = ai_settings.validate(values)
+                answer = local_ai.complete(config["model"], [
+                    {"role": "user", "content": 'Return exactly {"command":"","question":"OK"}'}
+                ], SCHEMA)
+                if {key: value.strip() for key, value in answer.items()} != {"command": "", "question": "OK"}:
+                    raise ValueError()
+                return {"ok": True, "message": "AI local đã kết nối và trả dữ liệu hợp lệ."}
+            raise ValueError()
+        except Exception:
+            return {"ok": False, "message": "Chưa kết nối được AI local. Mở Ollama và tải đúng model; lệnh DEM vẫn dùng được."}
 
     def arriving(self, action, payload=None):
         from .arriving import ArrivingService
@@ -162,6 +234,8 @@ class BotRuntime:
                 return
             self._stopped = True
             self.stop_event.set()
+            self.public_conversation.clear(forget=False)
+            self.conversation.clear()
             if self.receiver:
                 self.receiver.stop_event.set()
             if self.worker:

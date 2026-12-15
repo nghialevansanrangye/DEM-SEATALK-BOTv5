@@ -7,6 +7,7 @@ import time
 
 from . import mail_report, reconcile_bot, ri_report, wms_search, wms_sessions
 from .commands import CommandError, default_registry
+from .natural_commands import ReviewRequired, resolve
 
 MAX_DISPLAY_ROWS = 100
 
@@ -64,9 +65,12 @@ class BotServices:
 
     def execute(self, text):
         try:
-            from .natural_commands import resolve
-
             _, request = resolve(text, self.registry)
+        except ReviewRequired as error:
+            return {
+                "ok": False, "command": None, "code": error.code,
+                "message": f"Tôi hiểu yêu cầu là: {error.command}\nGửi lại lệnh trên để thực hiện.",
+            }
         except CommandError as error:
             return {"ok": False, "command": None, "code": error.code, "message": str(error)}
         handler = self._handlers.get(request.command_id)
@@ -278,6 +282,10 @@ class BotServices:
     def _export_report(self, request):
         try:
             options = {}
+            if (request.args or {}).get("restore"):
+                options["restore"] = True
+            if (request.args or {}).get("preview"):
+                options["preview"] = True
             if request.export_days != 30:
                 options["export_days"] = request.export_days
                 options["filters"] = request.filters

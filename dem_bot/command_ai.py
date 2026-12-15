@@ -21,7 +21,12 @@ def interpret(text, catalog, today):
         return None
     key = os.environ.get("DEM_COMMAND_AI_KEY", "")
     model = os.environ.get("DEM_COMMAND_AI_MODEL", "")
-    if not key or not model:
+    provider = os.environ.get("DEM_COMMAND_AI_PROVIDER", "openai").strip().lower()
+    if provider != "ollama":
+        raise CommandError("ai_private_only", "DEM giữ hội thoại nghiệp vụ trên máy. Hãy dùng AI local trong Cài đặt.")
+    if provider not in {"openai", "ollama"}:
+        raise CommandError("ai_not_configured", "Nhà cung cấp AI chưa được hỗ trợ.")
+    if not model or (provider == "openai" and not key):
         raise CommandError("ai_not_configured", "Chưa cấu hình API key/model cho AI hiểu lệnh. Lệnh chuẩn vẫn dùng được.")
     if not _gate.acquire(blocking=False):
         raise CommandError("ai_busy", "AI đang xử lý yêu cầu khác; thử lại hoặc dùng lệnh chuẩn.")
@@ -48,6 +53,11 @@ def interpret(text, catalog, today):
                 },
             }},
         }
+        if provider == "ollama":
+            from .local_ai import complete
+
+            return complete(model, payload["messages"],
+                            payload["response_format"]["json_schema"]["schema"])
         request = Request("https://api.openai.com/v1/chat/completions",
                           data=json.dumps(payload).encode(), method="POST",
                           headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})

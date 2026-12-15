@@ -164,7 +164,7 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual([e for e, _ in self.calls], ["profile"])
 
     def test_reply_forward_sent_and_report_files_are_excluded(self):
-        for prefix in ("Re: ", "Fwd: ", "FW: "):
+        for prefix in ("Fwd: ", "FW: "):
             self.messages["mail1"] = message()
             self.messages["mail1"]["payload"]["headers"][0]["value"] = prefix + TITLE + "06/12/2026"
             with self.assertRaisesRegex(MailReportError, "Không tìm thấy thư"):
@@ -182,8 +182,10 @@ class DiscoveryTests(unittest.TestCase):
     def test_same_file_in_different_threads_never_picks_arbitrary_reply_all(self):
         self.messages["mail2"] = message(thread="thread2")
         self.contents["mail2"] = self.contents["mail1"]
+        codes, sources = self.read()
+        self.assertEqual(len(codes), 657)
         with self.assertRaisesRegex(MailReportError, "nhiều luồng mail"):
-            self.read()
+            handover_mail.build_message({'sources': sources}, ACCOUNT, b'')
 
     def test_conflicting_files_fail_before_commit(self):
         self.messages["mail2"] = message(thread="thread2")
@@ -196,7 +198,30 @@ class DiscoveryTests(unittest.TestCase):
     def test_duplicate_originals_in_same_thread_are_ambiguous(self):
         self.messages["mail2"] = message()
         self.contents["mail2"] = self.contents["mail1"]
-        with self.assertRaisesRegex(MailReportError, "nhiều thư gốc"):
+        codes, sources = self.read()
+        self.assertEqual(len(codes), 657)
+        self.assertEqual(len(sources), 2)
+
+    def test_distinct_lh_in_reply_or_other_thread_are_merged_once(self):
+        self.messages['mail2'] = message(thread='thread2')
+        self.contents['mail1'] = workbook(['SPXVN1B', 'SPXVN2B'])
+        self.contents['mail2'] = workbook(['SPXVN2B', 'SPXVN3B'])
+        for ident, lh in [('mail1','LT111'),('mail2','LT222')]:
+            self.messages[ident]['payload']['parts'].append({
+                'mimeType':'text/plain', 'body':{'data':base64.urlsafe_b64encode(f'Mã LH : {lh}'.encode()).decode()}})
+        self.messages['mail2']['payload']['headers'][0]['value'] = 'Re: ' + TITLE + '06/12/2026'
+        codes, sources = self.read()
+        self.assertEqual(codes, ['SPXVN1B','SPXVN2B','SPXVN3B'])
+        self.assertEqual({s['trip_id'] for s in sources}, {'LT111','LT222'})
+        self.assertEqual(sources[0]['duplicate_trip_codes'], ['SPXVN2B'])
+
+    def test_same_lh_changed_file_blocks_result(self):
+        self.messages['mail2'] = message()
+        self.contents['mail2'] = workbook(['SPXVN99B'])
+        for value in self.messages.values():
+            value['payload']['parts'].append({'mimeType':'text/plain','body':{
+                'data':base64.urlsafe_b64encode(b'LH: LT111').decode()}})
+        with self.assertRaisesRegex(MailReportError, 'LT111'):
             self.read()
 
     def test_empty_excel_has_specific_error(self):

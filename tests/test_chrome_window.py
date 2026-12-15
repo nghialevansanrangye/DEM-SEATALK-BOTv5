@@ -51,7 +51,10 @@ class LauncherTests(unittest.TestCase):
             self.assertFalse(any("user-data-dir" in arg or "debugging" in arg for arg in args))
         self.assertIn("--app=" + APP_URL, popen.call_args_list[0].args[0])
         self.assertNotIn("--kiosk", popen.call_args_list[0].args[0])
-        self.assertIn("--window-size=230,80", popen.call_args_list[0].args[0])
+        self.assertFalse(any(
+            arg.startswith(("--window-size", "--window-position"))
+            for arg in popen.call_args_list[0].args[0]
+        ))
 
     def test_profile_paths_and_malformed_metadata_never_select_an_arbitrary_directory(self):
         for value in ("../Other", "--remote-debugging-port=9222", "Guest Profile", None, 7):
@@ -89,7 +92,7 @@ class LauncherTests(unittest.TestCase):
                 launcher.open_app(url, TITLE, 230, 80, 1, 1)
         popen.assert_not_called()
         launcher.open_app(APP_URL + "$(literal)", TITLE, 230, 80, 1, 1)
-        self.assertEqual(popen.call_args.args[0][-3], "--app=" + APP_URL + "$(literal)")
+        self.assertIn("--app=" + APP_URL + "$(literal)", popen.call_args.args[0])
         self.assertFalse(popen.call_args.kwargs["shell"])
 
     def test_launch_failure_does_not_echo_private_bootstrap_ticket(self):

@@ -118,13 +118,10 @@ class ChromeLauncher:
             or height < 1
         ):
             raise ValueError("Địa chỉ hoặc kích thước cửa sổ bot không hợp lệ.")
-        return self._launch(
-            [
-                f"--app={url}",
-                f"--window-size={width},{height}",
-                f"--window-position={x},{y}",
-            ]
-        )
+        # Chrome may reuse the user's browser process. Process-wide geometry
+        # switches can then affect ordinary windows opened later. Position only
+        # our verified HWND through _Win32Window.place after the app loads.
+        return self._launch([f"--app={url}"])
 
 
 @dataclass(frozen=True)

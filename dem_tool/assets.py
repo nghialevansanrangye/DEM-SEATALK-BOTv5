@@ -33,6 +33,7 @@ PUBLIC_ASSETS = frozenset(
         "chat-mode.js",
         "chat-mode.css",
         "app-settings.js",
+        "ai-settings.js",
         "mail-settings.js",
         "autologin-settings.js",
         "app-settings.css",

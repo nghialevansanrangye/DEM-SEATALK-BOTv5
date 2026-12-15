@@ -14,7 +14,7 @@ from .ri_filter import RiFilterError, read_filtered
 from .ri_sheet_mapping import map_to_sheet
 from .source_settings import sheet_id as configured_sheet_id
 from .ri_location import apply_locations, missing_location
-from .ri_sheet_records import plan_import
+from .ri_sheet_sync import plan_sync, read_notes, note_request
 from .ri_import_store import committed_records, save_receipt
 
 WRITE_SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
@@ -40,7 +40,7 @@ def split_missing(filtered):
     for row in filtered.rows:
         remark = str(row[indexes[0]] or "") if indexes and indexes[0] < len(row) else ""
         remark = " ".join(unicodedata.normalize("NFC", remark).upper().split())
-        is_missing = re.fullmatch(r"MẤT XÁC\s+0(?:[.,]0+)?\s*%\s*:\s*WH ĐÓNG ĐÚNG SOP", remark)
+        is_missing = re.search(r"\bMẤT XÁC\b", remark)
         (missing if is_missing else damage).append(row)
     return [
         (kind, replace(filtered, rows=rows))
@@ -123,7 +123,9 @@ def _template_alignments(session, base, title):
     ]
 
 
-def append_report(data_dir, site, content, done_date=None, return_3pl=None, filters=None):
+def append_report(data_dir, site, content, done_date=None, return_3pl=None, filters=None, restore=False, preview=False):
+    if restore and not (filters or {}).get("done"):
+        raise RiFilterError("Nhập lại cần bộ lọc Done=dd/mm/yyyy cụ thể.")
     options = {"done_date": done_date}
     if return_3pl:
         options["return_3pl"] = return_3pl
@@ -153,16 +155,16 @@ def append_report(data_dir, site, content, done_date=None, return_3pl=None, filt
     known = committed_records(journal.parent, site, workbook_id)
     if journal.exists():
         saved = json.loads(journal.read_text(encoding="utf-8"))
-        if saved.get("state") == "done":
-            return {**saved["result"], "already_done": True}
-        raise RiFilterError(
-            "Lượt ghi Sheet trước chưa xác nhận; cần kiểm tra Sheet trước khi ghi lại để tránh trùng."
-        )
+        if saved.get("state") != "done":
+            raise RiFilterError(
+                "Lượt ghi Sheet trước chưa xác nhận; cần kiểm tra Sheet trước khi ghi lại để tránh trùng."
+            )
     base = "https://sheets.googleapis.com/v4/spreadsheets/" + workbook_id
     with open_session(data_dir) as session:
         metadata = _get(session, base, fields="sheets.properties")
         requests, destinations, all_skus = [], [], set()
         putaway_rows, import_records = [], []
+        conflicts, markers = [], []
         appended_count, existing_count = 0, 0
         total_qty = Decimal(0)
         for kind, subset in split_missing(filtered):
@@ -232,10 +234,16 @@ def append_report(data_dir, site, content, done_date=None, return_3pl=None, filt
                         "Không đọc được bảng Location trong Cell list; chưa ghi Sheet."
                     )
                 apply_locations(subset, rows[0], mapped, cell_rows, site)
-            planned = plan_import(
-                subset.headers, subset.rows, rows[0], mapped, site, title, rows, last, known
+            identity_column = rows[0].index("LM Tracking Number")
+            notes = read_notes(_get, session, base, title, identity_column, props["gridProperties"]["rowCount"])
+            planned, issues = plan_sync(
+                subset.headers, subset.rows, rows[0], mapped, site, title, rows, last, known,
+                notes, restore=restore,
             )
+            conflicts.extend(issues)
             for _source, _target, record, is_new in planned:
+                if not record.get("marked"):
+                    markers.append(note_request(sheet_id, identity_column, record, notes.get(record["row"], "")))
                 known[record["source_key"]] = record
                 import_records.append(record)
                 existing_count += not is_new
@@ -249,6 +257,8 @@ def append_report(data_dir, site, content, done_date=None, return_3pl=None, filt
             ):
                 box_index = source_headers.index("box id")
                 for source_row, mapped_row, record, _is_new in planned:
+                    if record.get("preserve_edits"):
+                        continue
                     source_location = (
                         str(source_row[source_headers.index("location")] or "").strip().upper()
                     )
@@ -353,6 +363,7 @@ def append_report(data_dir, site, content, done_date=None, return_3pl=None, filt
                     "link": link,
                 }
             )
+        requests.extend(markers)
         result = {
             **(destinations[0] if destinations else {"link": link}),
             "count": appended_count,
@@ -360,10 +371,16 @@ def append_report(data_dir, site, content, done_date=None, return_3pl=None, filt
             "wms_qty": format(total_qty, "f"),
             "sku_count": len(all_skus),
             "destinations": destinations,
+            "conflicts": conflicts,
+            "preserved_count": sum(bool(r.get("preserve_edits")) for r in import_records),
+            "restored_count": sum(bool(r.get("restored")) for r in import_records),
         }
+        if preview:
+            return {**result, "preview": True}
         receipt = {
             "workbook_id": workbook_id,
-            "records": import_records,
+            # Keep earlier identities even if this pass defers an edited/deleted row.
+            "records": list(known.values()),
             "written_at": time.time(),
             "putaway_rows": putaway_rows,
             "result": result,

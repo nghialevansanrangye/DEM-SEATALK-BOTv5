@@ -301,6 +301,17 @@ def run(data_dir, day=None, owner=None):
     mail_source_notes = sorted(
         {source["date_warning"] for source in sources if source.get("date_warning")}
     )
+    trips = {s.get("trip_id") for s in sources if s.get("trip_id")}
+    if trips:
+        mail_source_notes.append(f"Đã gộp {len(trips)} chuyến LH, {len(sources)} file; {len(sent)} mã vận đơn duy nhất.")
+        for trip in sorted(trips):
+            sample = next(s for s in sources if s.get("trip_id") == trip)
+            mail_source_notes.append(f"LH {trip}: {sample.get('code_count', 0)} mã.")
+    duplicates = sorted({code for s in sources for code in s.get("duplicate_trip_codes", [])})
+    if duplicates:
+        mail_source_notes.append(f"Có {len(duplicates)} mã ở nhiều chuyến, mỗi mã chỉ tính một lần: " + ", ".join(duplicates))
+    if len({s.get("thread_id") for s in sources}) > 1:
+        mail_source_notes.append("Đã gộp nhiều luồng để đối soát; gửi Reply all vẫn cần xác định một luồng, chưa tự chọn người nhận.")
     source_notes = []
     with measure(Path(data_dir).resolve(), "handover.sheet"):
         received = read_received(data_dir, day, notes=source_notes)
@@ -406,7 +417,9 @@ def run(data_dir, day=None, owner=None):
             else ""
         )
         + "Có thể chạy đối soát SPX lại để tạo phiếu mới; xác nhận sẽ gửi bản mới nhất.\n"
-        + "Chưa gửi mail. Gõ: xác nhận gửi mail SPX"
+        + ("Chưa gửi mail. Gõ: xác nhận gửi mail SPX"
+           if len({s.get("thread_id") for s in sources}) == 1
+           else "Chưa gửi mail: báo cáo gộp nhiều luồng, cần chọn luồng phản hồi trước khi gửi.")
     )
     spx_lines = ["Trạng thái SPX của các đơn thiếu/dư:"]
     if spx_error:

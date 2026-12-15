@@ -70,6 +70,9 @@ class RiSheetTests(unittest.TestCase):
         self.alignment_reader = patch.object(ri_sheet, "_template_alignments", return_value=[])
         self.alignments = self.alignment_reader.start()
         self.addCleanup(self.alignment_reader.stop)
+        self.note_reader = patch.object(ri_sheet, "read_notes", return_value={})
+        self.notes = self.note_reader.start()
+        self.addCleanup(self.note_reader.stop)
 
     def test_mixed_damage_missing_is_one_batch_for_each_warehouse(self):
         for site in ("VNDL", "VNDB"):
@@ -182,7 +185,6 @@ class RiSheetTests(unittest.TestCase):
                         self.assertIn("A%3AAV", get.call_args.args[1])
                     else:
                         self.assertEqual(get.call_count, 4)
-                    self.assertTrue(ri_sheet.append_report(folder, site, b"mixed")["already_done"])
                     journal = next((Path(folder) / "ri-reports").glob("written-*.json"))
                     snapshot = json.loads(journal.read_text(encoding="utf-8"))
                     self.assertEqual(len(snapshot["putaway_rows"]), 2)
@@ -191,6 +193,13 @@ class RiSheetTests(unittest.TestCase):
                     )
                     self.assertEqual(snapshot["putaway_rows"][1]["location"], loc)
                     self.assertEqual(snapshot["putaway_rows"][1]["row"], 2)
+                    get.side_effect = [metadata, {"values": [headers]}, {"values": [["unused"]]}, {"values": [headers]}] + ([{"values": [[loc]]}] if site == "VNDB" else [])
+                    replay = ri_sheet.append_report(folder, site, b"mixed")
+                    self.assertEqual(replay["count"], 0)
+                    self.assertEqual(len(replay["conflicts"]), 2)
+                    snapshot = json.loads(journal.read_text(encoding="utf-8"))
+                    self.assertEqual(snapshot["putaway_rows"], [])
+                    self.assertEqual(len(snapshot["records"]), 2)
                     session.post.assert_called_once()
 
     def test_missing_invalid_location_never_writes(self):
@@ -244,8 +253,14 @@ class RiSheetTests(unittest.TestCase):
             [""],
         ]
         groups = dict(ri_sheet.split_missing(RawFilteredRi(["QC Remark"], rows, 5, 5)))
-        self.assertEqual(groups["missing"].rows, rows[:2])
-        self.assertEqual(groups["damage"].rows, rows[2:])
+        self.assertEqual(groups["missing"].rows, rows[:3])
+        self.assertEqual(groups["damage"].rows, rows[3:])
+
+    def test_missing_remark_does_not_require_percentage_or_sop(self):
+        rows = [["MẤT XÁC"], [" mất   xác "], ["MẤT XÁC : khác SOP"], ["BỂ NẮP"]]
+        groups = dict(ri_sheet.split_missing(RawFilteredRi(["QC Remark"], rows, 4, 4)))
+        self.assertEqual(groups["missing"].rows, rows[:3])
+        self.assertEqual(groups["damage"].rows, rows[3:])
 
     def test_totals_count_unique_skus_and_all_quantities(self):
         self.assertEqual(
@@ -321,6 +336,11 @@ class RiSheetTests(unittest.TestCase):
         ):
             result = ri_sheet.append_report(folder, "VNDB", b"file")
             self.assertEqual(result["start"], 3)
+            with patch.object(ri_sheet, "_get", side_effect=[metadata, {"values": [headers, ["old"]]}]):
+                preview = ri_sheet.append_report(folder, "VNDB", b"file", filters={"done": "11/12/2026"}, restore=True, preview=True)
+            self.assertTrue(preview["preview"])
+            self.assertEqual(preview["restored_count"], 1)
+            session.post.assert_called_once()
             requests = session.post.call_args.kwargs["json"]["requests"]
             self.assertEqual(requests[0]["insertDimension"]["range"]["startIndex"], 2)
             columns = [r["updateCells"]["start"]["columnIndex"] for r in requests[1:]]
@@ -353,7 +373,11 @@ class RiSheetTests(unittest.TestCase):
                         update["rows"][0]["values"][0]["userEnteredFormat"][key], value
                     )
                     self.assertIn("userEnteredFormat." + key, update["fields"])
-            self.assertTrue(ri_sheet.append_report(folder, "VNDB", b"file")["already_done"])
+            # Replays now reread Sheet instead of trusting a stale done receipt.
+            with patch.object(ri_sheet, "_get", side_effect=[metadata, {"values": [headers, ["old"]]}]):
+                replay = ri_sheet.append_report(folder, "VNDB", b"file")
+            self.assertEqual(replay["count"], 0)
+            self.assertEqual(len(replay["conflicts"]), 1)
             session.post.assert_called_once()
 
     def test_overlapping_filters_and_reexports_reuse_business_record(self):
@@ -403,7 +427,9 @@ class RiSheetTests(unittest.TestCase):
                 result = ri_sheet.append_report(folder, "VNDB", b"new-export", done_date=day)
                 filtering.assert_called_with(b"new-export", "VNDB", done_date=day)
                 self.assertEqual((result["count"], result["existing_count"]), (0, 1))
-            session.post.assert_called_once()
+            self.assertEqual(session.post.call_count, 3)
+            for call in session.post.call_args_list[1:]:
+                self.assertTrue(all(r["updateCells"]["fields"] == "note" for r in call.kwargs["json"]["requests"]))
 
     def test_uncertain_write_is_not_repeated(self):
         headers = [
