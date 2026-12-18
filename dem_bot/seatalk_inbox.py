@@ -72,9 +72,6 @@ class CommandInbox:
     def __init__(self, db, data_dir, owner, owner_resolver=None, privacy_url=None):
         self.db, self.data_dir, self.owner = db, Path(data_dir), owner
         self.owner_resolver, self.privacy_url = owner_resolver, privacy_url
-        from .conversation import Conversation
-
-        self.conversation = Conversation(self.data_dir)
         with closing(sqlite3.connect(db)) as cx, cx:
             reconcile_bot.initialize(cx)
             cx.execute("""CREATE TABLE IF NOT EXISTS seatalk_requests (
@@ -125,7 +122,6 @@ class CommandInbox:
 
     def stop(self, timeout=5):
         self.stop_event.set()
-        self.conversation.clear()
         if self.thread is not None and self.thread is not threading.current_thread():
             self.thread.join(timeout)
         return self.thread is None or not self.thread.is_alive()
@@ -297,18 +293,6 @@ class CommandInbox:
                     }
                     services = None
             command_id = exact_id
-            chat_key = None
-            if services is not None and self.conversation.enabled():
-                from .conversation import account_scope
-
-                chat_key = (account_scope(self.data_dir, owner), actor_key, reply_group_id, reply_thread_id)
-                routed = self.conversation.route(chat_key, command, default_registry())
-                if isinstance(routed, dict):
-                    self._clear_review(actor_key, reply_group_id)
-                    result = routed
-                    services = None
-                else:
-                    command = routed
             if services is not None:
                 from .natural_commands import ReviewRequired, resolve
 
@@ -397,8 +381,6 @@ class CommandInbox:
                 try:
                     if result is None:
                         result = services.execute(command)
-                        if chat_key is not None:
-                            self.conversation.remember(chat_key, command, result)
                 finally:
                     ri_qc.request_actor.reset(qc_actor_token)
                     reconcile_bot.reply_destination.reset(token)
@@ -519,19 +501,6 @@ class CommandInbox:
             (text.get("plain_text") or text.get("content")) if isinstance(text, dict) else None,
             group,
         )
-        if command is None and self.conversation.enabled():
-            plain = (text.get("plain_text") or text.get("content")) if isinstance(text, dict) else None
-            if isinstance(plain, str) and 0 < len(plain.strip()) <= 512:
-                # Never turn ordinary group chatter into requests. Mention events
-                # are addressed to the bot by the authenticated SeaTalk transport.
-                context_actor = hashlib.sha256(
-                    (("group:" if group else "direct:") + actor).encode("utf-8")
-                ).hexdigest()
-                in_conversation = self.conversation.active_channel(
-                    context_actor, destination if group else "", message.get("thread_id", "")
-                )
-                if not group or event_type == GROUP_EVENT or in_conversation:
-                    command = plain.strip()
         if command is None:
             return "ignored"
         event_id, message_id = envelope.get("event_id"), message.get("message_id")
@@ -570,10 +539,7 @@ class CommandInbox:
                        WHERE actor_key=? AND group_id=? AND thread_id=? AND expires_at>?""",
                     (actor_key, reply_group_id, reply_thread_id, time.time()),
                 ).fetchone()
-            if pending is None and not (
-                self.conversation.enabled()
-                and self.conversation.active_channel(actor_key, reply_group_id, reply_thread_id)
-            ):
+            if pending is None:
                 return "ignored"
         with closing(sqlite3.connect(self.db)) as cx, cx:
             cx.execute("BEGIN IMMEDIATE")
@@ -620,6 +586,5 @@ class CommandInbox:
         # Local check gap bypasses the command worker, so acknowledge here
         # after the durable enqueue commits. Duplicate callbacks returned above.
         if self.owner_resolver is None and exact_id == "inventory.reconcile_all":
-            self.conversation.clear_actor_group(actor_key, reply_group_id)
             self._send_ack(command, reply_group_id, reply_thread_id)
         return "queued"

@@ -221,6 +221,20 @@ class ServiceTests(unittest.TestCase):
         confirm.assert_called_once_with(self.db, self.directory, "local-bot")
         credentials.assert_not_called()
 
+    def test_reconcile_chat_returns_report_without_seatalk(self):
+        with patch(
+            "dem_bot.services.reconcile_bot.run_for_chat",
+            return_value={"ok": True, "message": "Khớp: 2 SKU"},
+        ) as run_chat:
+            both = self.service.execute("xem đối chiếu")
+            one = self.service.execute("xem đối chiếu VNDB")
+        self.assertTrue(both["ok"])
+        self.assertEqual(both["command"], "inventory.reconcile_chat")
+        self.assertEqual(both["message"], "Khớp: 2 SKU")
+        self.assertEqual(one["data"]["sites"], ["VNDB"])
+        self.assertEqual(run_chat.call_args_list[0].kwargs["sites"], ("VNDL", "VNDB"))
+        self.assertEqual(run_chat.call_args_list[1].kwargs["sites"], ("VNDB",))
+
 
 if __name__ == "__main__":
     unittest.main()

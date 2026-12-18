@@ -667,6 +667,116 @@ def failure_detail(stage, error):
     return detail
 
 
+def _reconcile_site(data_dir, max_rows, max_bytes, site, config, month, is_current=lambda: True):
+    for attempt in range(2):
+        stage = "Phiên WMS"
+        try:
+            with wms_sessions.warehouse_scope(site):
+                wms_sessions.credentials(site)
+                stage = "Đọc Google Sheets"
+                with performance.measure(data_dir, "gap.sheet.initial." + site):
+                    snapshot = read_sheets(
+                        config, data_dir, max_bytes, site, compact=True, month=month
+                    )
+                stage = "Đọc dữ liệu bảng"
+                expected, _, sources = parse_sheets(
+                    snapshot, site, max_rows, allow_empty=True
+                )
+                zones = GAP_ZONES
+                stage = "Tải Onhand WMS"
+                with performance.measure(data_dir, "gap.onhand." + site):
+                    rows = onhand_report.fetch(
+                        data_dir,
+                        site,
+                        month,
+                        zones,
+                        max_rows,
+                        cancelled=lambda: not is_current(),
+                    )
+                stage = "Đối chiếu"
+                result = compare_skus(expected, zones, rows, site, month)
+                first = snapshot_signature(expected, zones, rows, site, month)
+                stage = "Đọc Google Sheets"
+                with performance.measure(data_dir, "gap.sheet.verify." + site):
+                    verification = read_sheets(
+                        config, data_dir, max_bytes, site, compact=True, month=month
+                    )
+                verified_expected, _, _ = parse_sheets(
+                    verification, site, max_rows, allow_empty=True
+                )
+                verified_zones = GAP_ZONES
+                stage = "Tải Onhand WMS"
+                verified_rows = rows  # The export is the fixed WMS snapshot for this check.
+                stage = "Đối chiếu"
+                second = snapshot_signature(
+                    verified_expected, verified_zones, verified_rows, site, month
+                )
+                record_snapshot_check(data_dir, site, month, first, second)
+                if first != second:
+                    raise ValueError(
+                        "Dữ liệu Sheet hoặc WMS chưa ổn định giữa hai lần đọc; chưa công bố số gap. Hãy kiểm tra lại."
+                    )
+            return {
+                "state": "sent",
+                "detail": "SeaTalk đã chấp nhận báo cáo.",
+                "result": result,
+                "location_results": compare(expected, zones, rows, site, month),
+            }
+        except Exception as error:
+            failed = {
+                "state": "error",
+                "detail": failure_detail(stage, error),
+                "result": None,
+            }
+            auth_error = wms_sessions.authentication_expired(error)
+            if (
+                attempt
+                or stage
+                not in ("Phiên WMS", "Tải đầy đủ zone WMS", "Tải Onhand WMS", "Đối chiếu")
+                or not auth_error
+                or not is_current()
+            ):
+                return failed
+            try:
+                refreshed = wms_sessions.try_refresh(site)
+            except Exception:
+                refreshed = False
+            if not refreshed or not is_current():
+                return failed
+            # Restart the entire warehouse, including its Sheet and every
+            # inventory page; never combine rows from two authentications.
+
+
+def run_for_chat(data_dir, max_rows, max_bytes, sites=("VNDL", "VNDB")):
+    """Run reconciliation synchronously and return report text for chat without SeaTalk."""
+    config = settings(data_dir)
+    if not config or config.get("error"):
+        raise ValueError(config.get("error") or "Chưa cấu hình Google Sheet đối chiếu.")
+    month = current_month()
+    parts = []
+    all_ok = True
+    for site in sites:
+        outcome = _reconcile_site(data_dir, max_rows, max_bytes, site, config, month)
+        if outcome["result"] is None:
+            all_ok = False
+            parts.append(f"{site}: {outcome['detail']}")
+            continue
+        try:
+            text, _ = report(
+                site,
+                outcome["result"],
+                GAP_ZONES,
+                month,
+                sku_totals=True,
+                location_results=outcome.get("location_results"),
+            )
+            parts.append(f"=== {site} ===\n{text}" if len(sites) > 1 else text)
+        except Exception as error:
+            all_ok = False
+            parts.append(f"{site}: {failure_detail('Tạo báo cáo', error)}")
+    return {"ok": all_ok, "message": "\n\n".join(parts)}
+
+
 class Worker:
     """One local worker. Network uncertainty never causes an automatic resend."""
 
@@ -800,83 +910,9 @@ class Worker:
         def current():
             return not self.stop_event.is_set() and self._batch_current(owner, jobs)
 
-        for attempt in range(2):
-            stage = "Phiên WMS"
-            try:
-                with wms_sessions.warehouse_scope(site):
-                    wms_sessions.credentials(site)
-                    stage = "Đọc Google Sheets"
-                    with performance.measure(self.data_dir, "gap.sheet.initial." + site):
-                        snapshot = read_sheets(
-                            config, self.data_dir, self.max_bytes, site, compact=True, month=month
-                        )
-                    stage = "Đọc dữ liệu bảng"
-                    expected, _, sources = parse_sheets(
-                        snapshot, site, self.max_rows, allow_empty=True
-                    )
-                    zones = GAP_ZONES
-                    stage = "Tải Onhand WMS"
-                    with performance.measure(self.data_dir, "gap.onhand." + site):
-                        rows = onhand_report.fetch(
-                            self.data_dir,
-                            site,
-                            month,
-                            zones,
-                            self.max_rows,
-                            cancelled=lambda: not current(),
-                        )
-                    stage = "Đối chiếu"
-                    result = compare_skus(expected, zones, rows, site, month)
-                    first = snapshot_signature(expected, zones, rows, site, month)
-                    stage = "Đọc Google Sheets"
-                    with performance.measure(self.data_dir, "gap.sheet.verify." + site):
-                        verification = read_sheets(
-                            config, self.data_dir, self.max_bytes, site, compact=True, month=month
-                        )
-                    verified_expected, _, _ = parse_sheets(
-                        verification, site, self.max_rows, allow_empty=True
-                    )
-                    verified_zones = GAP_ZONES
-                    stage = "Tải Onhand WMS"
-                    verified_rows = rows  # The export is the fixed WMS snapshot for this check.
-                    stage = "Đối chiếu"
-                    second = snapshot_signature(
-                        verified_expected, verified_zones, verified_rows, site, month
-                    )
-                    record_snapshot_check(self.data_dir, site, month, first, second)
-                    if first != second:
-                        raise ValueError(
-                            "Dữ liệu Sheet hoặc WMS chưa ổn định giữa hai lần đọc; chưa công bố số gap. Hãy kiểm tra lại."
-                        )
-                return {
-                    "state": "sent",
-                    "detail": "SeaTalk đã chấp nhận báo cáo.",
-                    "result": result,
-                    "location_results": compare(expected, zones, rows, site, month),
-                }
-            except Exception as error:
-                failed = {
-                    "state": "error",
-                    "detail": failure_detail(stage, error),
-                    "result": None,
-                }
-                auth_error = wms_sessions.authentication_expired(error)
-                if (
-                    attempt
-                    or stage
-                    not in ("Phiên WMS", "Tải đầy đủ zone WMS", "Tải Onhand WMS", "Đối chiếu")
-                    or not auth_error
-                    or not current()
-                ):
-                    return failed
-                try:
-                    refreshed = wms_sessions.try_refresh(site)
-                except Exception:
-                    refreshed = False
-                if not refreshed or not current():
-                    return failed
-                # Restart the entire warehouse, including its Sheet and every
-                # inventory page; never combine rows from two authentications.
+        return _reconcile_site(
+            self.data_dir, self.max_rows, self.max_bytes, site, config, month, is_current=current
+        )
 
     def _run_batch(self, owner, jobs, config):
         token = wms_sessions.request_owner.set(owner)

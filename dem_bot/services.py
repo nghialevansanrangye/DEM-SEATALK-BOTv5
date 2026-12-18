@@ -22,6 +22,7 @@ class BotServices:
             "status": self._status,
             "inventory.reconcile": self._reconcile,
             "inventory.reconcile_all": self._reconcile_all,
+            "inventory.reconcile_chat": self._reconcile_chat,
             "location.check": self._check_location,
             "email.prepare": self._prepare_email,
             "handover.compare": self._compare_handover,
@@ -30,6 +31,7 @@ class BotServices:
             "email.threads": self._mail_threads,
             "email.thread_select": self._mail_threads,
             "report.export": self._export_report,
+            "report.mail_orders": self._mail_orders,
             "ri.rack": self._rack,
             **{
                 key: self._qc
@@ -209,6 +211,21 @@ class BotServices:
             "data": {"sites": ["VNDB", "VNDL"], "jobs": reconcile_bot.status(self.db, self.owner)},
         }
 
+    def _reconcile_chat(self, request):
+        sites = (request.site,) if request.site else ("VNDL", "VNDB")
+        try:
+            result = reconcile_bot.run_for_chat(
+                self.data_dir, self.max_rows, self.max_bytes, sites=sites
+            )
+        except ValueError as error:
+            raise CommandError("reconcile_failed", str(error)) from None
+        return {
+            "ok": result["ok"],
+            "command": request.command_id,
+            "message": result["message"],
+            "data": {"sites": list(sites)},
+        }
+
     def _check_location(self, request):
         wms_sessions.credentials(request.site)
         payload = wms_search.search(
@@ -278,6 +295,21 @@ class BotServices:
             return mail_threads.list_choices(self.db, self.data_dir, self.owner, request.done_date)
         except mail_report.MailReportError as error:
             raise CommandError("email_thread_error", str(error)) from None
+
+    def _mail_orders(self, request):
+        from . import ri_mail_orders
+        from .ri_filter import RiFilterError
+
+        if not request.done_date:
+            return {"ok": False, "command": request.command_id,
+                    "code": "missing_date",
+                    "message": "Bạn muốn lấy đơn ngày nào? Ví dụ: đơn 18/12/2026."}
+        try:
+            return ri_mail_orders.run(
+                self.data_dir, request.args.get("route"), request.done_date, request.site
+            )
+        except RiFilterError as error:
+            raise CommandError("mail_orders_failed", str(error)) from None
 
     def _export_report(self, request):
         try:

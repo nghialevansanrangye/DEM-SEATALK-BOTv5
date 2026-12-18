@@ -1,8 +1,8 @@
-﻿body.dem-chat-mode {overflow:hidden;}
+body.dem-chat-mode {overflow:hidden;}
 .dem-chat-mode .main {height:100dvh;min-height:0;overflow:hidden;grid-template-columns:minmax(0,1fr);grid-template-rows:56px minmax(0,1fr);}
 .dem-chat-mode .main>.content,.dem-chat-mode .main>nav,.dem-chat-mode .main>footer,.dem-chat-mode #nativeQc,.dem-chat-mode #pageTitle,.dem-chat-mode #draftStatus,.dem-chat-mode .workspace-switch {display:none!important;}
 #workspaceChat[hidden] {display:none!important;}
-#workspaceChat {display:grid;grid-template-columns:minmax(0,1fr) 320px;grid-column:1/-1;flex:1;min-height:0;gap:16px;padding:16px;overflow:hidden;}
+#workspaceChat {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-column:1/-1;flex:1;min-height:0;gap:16px;padding:16px;overflow:hidden;}
 #workspaceChat .chat-conversation,#workspaceChat .chat-commands {background:white;border:1px solid var(--line);border-radius:10px;min-height:0;min-width:0;}
 #workspaceChat .chat-conversation {display:flex;flex-direction:column;overflow:hidden;}
 #workspaceChat header {display:flex;align-items:center;justify-content:space-between;padding:16px;border-bottom:1px solid var(--line);gap:10px;}
@@ -17,11 +17,39 @@
 #chatComposer {display:flex;gap:10px;padding:14px;border-top:1px solid var(--line);align-items:center;}
 #chatText {flex:1;min-width:0;resize:none;padding:12px;border:1px solid var(--line);border-radius:7px;font:inherit;}
 #workspaceChat .chat-commands {display:flex;flex-direction:column;padding:16px;gap:10px;}
-#chatCommandSearch {padding:10px;border:1px solid var(--line);border-radius:6px;width:100%;}
-#chatCommandList {overflow:auto;min-height:0;flex:1;}
-#chatCommandList h3 {font-size:14px;margin:14px 0 8px;}
-#chatCommandList button {display:block;width:100%;padding:10px;margin-bottom:6px;text-align:left;border:1px solid var(--line);background:#f7faf8;border-radius:6px;overflow-wrap:anywhere;}
-#chatCommandList button:hover {background:#e1f3e8;}
+#chatCommandSearch {padding:10px 12px;border:1px solid var(--line);border-radius:8px;width:100%;transition:border-color .2s ease,box-shadow .2s ease;}
+#chatCommandSearch:focus {outline:none;border-color:#2d7a4f;box-shadow:0 0 0 3px rgba(45,122,79,.14);}
+#chatCommandList {overflow:auto;min-height:0;flex:1;padding-right:4px;}
+#chatCommandList section {display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin-bottom:14px;}
+#chatCommandList h3 {grid-column:1/-1;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#3d5749;margin:8px 0 2px;padding-bottom:4px;border-bottom:1px dashed #dce7e0;}
+#chatCommandList section:first-child h3 {margin-top:0;}
+@keyframes cmdCardIn {from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:translateY(0);}}
+@keyframes cmdFormIn {from{opacity:0;transform:translateY(-6px) scale(.98);}to{opacity:1;transform:translateY(0) scale(1);}}
+#chatCommandList .cmd-item {display:flex;flex-direction:column;margin-bottom:0;animation:cmdCardIn .28s cubic-bezier(.22,1,.36,1) both;}
+#chatCommandList .cmd-item.is-open {grid-column:1/-1;}
+#chatCommandList .cmd-btn {display:flex;flex-direction:column;flex:1 0 auto;gap:4px;width:100%;padding:11px 12px;text-align:left;border:1px solid var(--line);background:linear-gradient(180deg,#ffffff 0%,#f5faf7 100%);border-radius:10px;overflow-wrap:anywhere;cursor:pointer;transition:transform .18s cubic-bezier(.22,1,.36,1),box-shadow .18s ease,border-color .18s ease,background .18s ease;}
+#chatCommandList .cmd-item.is-open .cmd-btn {flex:0 0 auto;}
+#chatCommandList .cmd-form[hidden] {display:none!important;}
+#chatCommandList .cmd-btn:hover {transform:translateY(-2px);box-shadow:0 6px 16px rgba(23,50,36,.09);border-color:#7cb896;background:linear-gradient(180deg,#f2fbf6 0%,#e3f4ea 100%);}
+#chatCommandList .cmd-btn:active {transform:translateY(0) scale(.985);box-shadow:0 2px 6px rgba(23,50,36,.06);}
+#chatCommandList .cmd-btn.active {background:linear-gradient(180deg,#eaf7ef 0%,#dcf0e4 100%);border-color:#2d7a4f;box-shadow:0 4px 12px rgba(45,122,79,.14);}
+#chatCommandList .cmd-head {display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;}
+#chatCommandList .cmd-title {font-weight:600;font-size:13.5px;color:#173224;}
+#chatCommandList .cmd-badge {font-size:11px;padding:2px 8px;border-radius:999px;background:#e6efe9;color:#2b593f;white-space:nowrap;transition:transform .18s ease,background .18s ease;}
+#chatCommandList .cmd-badge.instant {background:#d4efe0;color:#175a35;font-weight:600;}
+#chatCommandList .cmd-btn:hover .cmd-badge {transform:scale(1.05);}
+#chatCommandList .cmd-btn:hover .cmd-badge.instant {background:#bfe6cf;}
+#chatCommandList .cmd-desc {font-size:12px;color:#526b5d;line-height:1.35;}
+#chatCommandList .cmd-form {margin-top:8px;padding:12px;border:1px solid #9bc7ae;border-radius:10px;background:#fbfdfc;display:flex;flex-direction:column;gap:8px;box-shadow:0 6px 18px rgba(23,50,36,.07);animation:cmdFormIn .22s cubic-bezier(.22,1,.36,1);}
+#chatCommandList .cmd-field {display:flex;flex-direction:column;gap:3px;}
+#chatCommandList .cmd-field label {font-size:12px;font-weight:600;color:#2f4b3c;}
+#chatCommandList .cmd-field input,#chatCommandList .cmd-field select {padding:8px 9px;border:1px solid var(--line);border-radius:6px;font:inherit;font-size:13px;background:white;width:100%;box-sizing:border-box;transition:border-color .18s ease,box-shadow .18s ease;}
+#chatCommandList .cmd-field input:focus,#chatCommandList .cmd-field select:focus {outline:none;border-color:#2d7a4f;box-shadow:0 0 0 3px rgba(45,122,79,.12);}
+#chatCommandList .cmd-actions {display:flex;gap:8px;margin-top:4px;}
+#chatCommandList .cmd-actions button {flex:1;padding:8px 10px;border-radius:7px;font-size:13px;cursor:pointer;border:1px solid var(--line);background:white;transition:transform .14s ease,background .18s ease,box-shadow .18s ease;}
+#chatCommandList .cmd-actions button.primary {background:#1d6f42;color:white;border-color:#1d6f42;font-weight:600;}
+#chatCommandList .cmd-actions button.primary:hover {background:#175a35;transform:translateY(-1px);box-shadow:0 4px 10px rgba(29,111,66,.22);}
+#chatCommandList .cmd-actions button:hover:not(.primary) {background:#eef5f0;transform:translateY(-1px);}
 #workspaceChat .chat-result {overflow:auto;max-width:100%;}
 #workspaceChat td,#workspaceChat th {padding:8px;border-bottom:1px solid var(--line);text-align:left;}
-@media(max-width:850px){#workspaceChat{grid-template-columns:minmax(0,1fr) 250px;gap:8px;padding:8px;}}
+@media(max-width:850px){#workspaceChat{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:8px;}#chatCommandList section{grid-template-columns:1fr;}}

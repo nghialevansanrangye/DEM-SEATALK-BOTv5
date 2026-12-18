@@ -37,32 +37,6 @@ class FakeReceiver(FakeWorker):
 
 
 class RuntimeTests(unittest.TestCase):
-    def test_local_ai_settings_proposal_clear_and_account_change(self):
-        from dem_bot.commands import default_registry
-
-        self.services.registry = default_registry()
-        self.assertTrue(self.runtime.ai_settings("save", {"enabled": True, "model": "local"})["ok"])
-        self.runtime.conversation.complete = Mock(return_value={
-            "command": "sheet VNDL 12/12/2026", "question": ""})
-        with patch("dem_bot.wms_sessions.status", return_value={"VNDL": {"account": "a"}}) as status:
-            self.assertEqual(self.runtime.execute("Lấy dữ liệu kho L ngày 12/12/2026 nhé")["code"], "ai_review")
-            self.services.execute.assert_not_called()
-            status.return_value = {"VNDL": {"account": "b"}}
-            self.assertFalse(self.runtime.execute("đúng")["ok"])
-            self.services.execute.assert_not_called()
-            self.runtime.execute("Lấy dữ liệu kho L ngày 12/12/2026 nhé")
-            self.runtime.clear_conversation()
-            self.assertFalse(self.runtime.execute("đúng")["ok"])
-            self.runtime.execute("Lấy dữ liệu kho L ngày 12/12/2026 nhé")
-            self.runtime.execute("đúng")
-            self.services.execute.assert_called_once_with("sheet VNDL 12/12/2026")
-
-    def test_settings_check_does_not_execute_business_services(self):
-        with patch("dem_bot.local_ai.complete", return_value={"command": "", "question": " OK "}):
-            self.assertTrue(self.runtime.ai_settings("check")["ok"])
-        self.services.execute.assert_not_called()
-        self.assertFalse(self.runtime.ai_settings("save", {"enabled": True, "model": "model:cloud"})["ok"])
-
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

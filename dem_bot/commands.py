@@ -154,7 +154,7 @@ class CommandRegistry:
             }.get(values.get("period"), 30),
             (
                 {**values, "raw_text": text}
-                if spec.command_id.startswith(("ri.qc.", "email.thread"))
+                if spec.command_id.startswith(("ri.qc.", "email.thread", "report.mail_orders"))
                 else None
             ),
         )
@@ -163,6 +163,15 @@ class CommandRegistry:
 def default_registry():
     return CommandRegistry(
         (
+            CommandSpec(
+                "report.mail_orders",
+                "Nối đơn WH/SPX từ RI theo Actual Arrival Time vào cột Good của phiếu mail.",
+                ("đơn 18/12/2026", "đơn wh 18/12/2026", "đơn spx 18/12/2026", "đơn wh VNDL 18/12/2026"),
+                (
+                    r"don(?: (?P<route>wh|spx))?(?: (?P<site>vndl|vndb))?(?: (?P<done_date>[0-9]{2}/[0-9]{2}/[0-9]{4}))?",
+                    r"don(?: (?P<route>wh|spx))? (?P<done_date>[0-9]{2}/[0-9]{2}/[0-9]{4}) (?P<site>vndl|vndb)",
+                ),
+            ),
             CommandSpec(
                 "ri.qc.replace",
                 "Lưu toàn bộ Good/Dame của một SKU.",
@@ -254,6 +263,15 @@ def default_registry():
                 "Xem chế độ nhận lệnh và kết quả kiểm tra gần nhất.",
                 ("trạng thái", "status"),
                 (r"(?:trang thai|status)",),
+            ),
+            CommandSpec(
+                "inventory.reconcile_chat",
+                "Đối chiếu kho với Google Sheets và hiển thị kết quả ngay tại chat (không gửi SeaTalk).",
+                ("xem đối chiếu", "xem đối chiếu VNDB", "xem đối chiếu VNDL"),
+                (
+                    r"xem (?:doi chieu|gap)(?: (?:ca hai(?: kho)?|2 kho|hai kho))?",
+                    r"xem (?:doi chieu|gap) (?P<site>vndb|vndl)",
+                ),
             ),
             CommandSpec(
                 "inventory.reconcile_all",

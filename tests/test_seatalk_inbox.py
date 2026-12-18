@@ -17,54 +17,6 @@ from dem_bot.sheet_source import SheetSnapshot, SheetTab
 
 
 class InboxTests(unittest.TestCase):
-    def test_local_chat_followup_and_confirmation_stay_in_thread(self):
-        from dem_bot import ai_settings
-
-        ai_settings.save(self.root, {"enabled": True, "model": "local"})
-        self.inbox.conversation.complete = unittest.mock.Mock(side_effect=[
-            {"command": "", "question": "Bạn cần kho nào, ngày nào?"},
-            {"command": "sheet VNDL 12/12/2026", "question": ""},
-        ])
-        service = unittest.mock.Mock()
-        service.execute.return_value = {"ok": False, "message": "test service only"}
-        first = self.event("Mình cần cập nhật bảng tính")
-        with patch("dem_bot.seatalk.send_notification", return_value=True):
-            self.assertEqual(self.inbox.handle_event(first), "queued")
-            self.inbox.process_next(service)
-            second = self.event("Kho L ngày 12/12/2026 nhé")
-            second["event_id"] = "event-2"
-            second["event_type"] = "new_message_received_from_thread"
-            second["event"]["message"].update(message_id="message-2", thread_id="message-1")
-            self.assertEqual(self.inbox.handle_event(second), "queued")
-            self.inbox.process_next(service)
-            service.execute.assert_not_called()
-            reply = copy.deepcopy(second)
-            reply["event_id"] = "event-3"
-            reply["event"]["message"]["message_id"] = "message-3"
-            reply["event"]["message"]["text"]["plain_text"] = "đúng"
-            self.assertEqual(self.inbox.handle_event(reply), "queued")
-            self.inbox.process_next(service)
-        service.execute.assert_called_once_with("sheet VNDL 12/12/2026")
-        history = self.inbox.conversation.complete.call_args.args[1]
-        self.assertTrue(any(m["content"] == "Mình cần cập nhật bảng tính" for m in history))
-
-    def test_local_ai_still_blocks_unmapped_shared_actor_and_group_chatter(self):
-        from dem_bot import ai_settings
-
-        ai_settings.save(self.root, {"enabled": True, "model": "local"})
-        self.inbox.owner_resolver = lambda _actor: None
-        self.inbox.conversation.complete = unittest.mock.Mock()
-        service = unittest.mock.Mock()
-        event = self.event("Xin chào")
-        chatter = copy.deepcopy(event)
-        chatter["event_type"] = "new_message_received_from_group_chat"
-        self.assertEqual(self.inbox.handle_event(chatter), "ignored")
-        self.assertEqual(self.inbox.handle_event(event), "queued")
-        with patch("dem_bot.seatalk.send_notification", return_value=True):
-            self.inbox.process_next(service)
-        self.inbox.conversation.complete.assert_not_called()
-        service.execute.assert_not_called()
-
     def test_natural_group_request_uses_same_command_service(self):
         event = self.event("@Check gap dem gửi mail SPX 09/12/2026")
         self.assertEqual(self.inbox.handle_event(event), "queued")
@@ -74,19 +26,6 @@ class InboxTests(unittest.TestCase):
             self.assertTrue(self.inbox.process_next(service))
         service.execute.assert_called_once_with("doi soat spx 09/12/2026")
 
-    def test_unmapped_shared_user_cannot_reach_ai_interpreter(self):
-        self.assertEqual(self.inbox.handle_event(self.event("@Check gap dem tìm báo cáo SPX")), "queued")
-        self.inbox.owner_resolver = lambda _actor: None
-        service = unittest.mock.Mock()
-        with (
-            patch("dem_bot.command_ai.interpret") as interpreter,
-            patch("dem_bot.seatalk.send_notification", return_value=True) as notify,
-        ):
-            self.assertTrue(self.inbox.process_next(service))
-        interpreter.assert_not_called()
-        service.execute.assert_not_called()
-        self.assertIn("quyền thao tác", notify.call_args.args[2])
-
     def test_shared_privacy_mode_returns_safe_clarification(self):
         self.inbox.privacy_url = "https://internal.example/dashboard"
         self.assertEqual(self.inbox.handle_event(self.event("@DEM Bot gửi báo cáo")), "queued")
@@ -95,37 +34,6 @@ class InboxTests(unittest.TestCase):
             self.assertTrue(self.inbox.process_next(service))
         service.execute.assert_not_called()
         self.assertIn("WH hay đối soát SPX", notify.call_args.args[2])
-
-    def test_ai_sheet_proposal_requires_same_actor_and_thread_confirmation(self):
-        request = self.event("@DEM Bot lấy sheet kho L ngày 10/12/2026 nhé")
-        self.assertEqual(self.inbox.handle_event(request), "queued")
-        service = unittest.mock.Mock()
-        service.execute.return_value = {"ok": False, "message": "service reached"}
-        interpretation = {"command": "sheet VNDL 10/12/2026", "question": ""}
-        with (
-            patch("dem_bot.command_ai.interpret", return_value=interpretation),
-            patch("dem_bot.seatalk.send_notification", return_value=True) as notify,
-        ):
-            self.assertTrue(self.inbox.process_next(service))
-        service.execute.assert_not_called()
-        self.assertIn("Trả lời 'đúng'", notify.call_args.args[2])
-
-        reply = self.event("đúng")
-        reply["event_id"] = "event-2"
-        reply["event_type"] = "new_message_received_from_thread"
-        reply["event"]["message"]["message_id"] = "message-2"
-        reply["event"]["message"]["thread_id"] = "message-1"
-        foreign = copy.deepcopy(reply)
-        foreign["event"]["message"]["sender"]["employee_code"] = "employee-2"
-        self.assertEqual(self.inbox.handle_event(foreign), "ignored")
-        stopped = copy.deepcopy(reply)
-        stopped["event"]["message"]["text"]["plain_text"] = "dừng"
-        self.assertEqual(self.inbox.handle_event(stopped), "ignored")
-        self.assertEqual(self.inbox.handle_event(reply), "queued")
-        with patch("dem_bot.seatalk.send_notification", return_value=True):
-            self.assertTrue(self.inbox.process_next(service))
-        service.execute.assert_called_once_with("sheet VNDL 10/12/2026")
-        self.assertEqual(self.inbox.handle_event(copy.deepcopy(reply)), "duplicate")
 
     def test_check_gap_ack_once_after_enqueue_in_original_thread(self):
         event = self.event("check gap")

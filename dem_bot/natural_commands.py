@@ -108,9 +108,7 @@ def resolve(text, registry, interpreter=None, today=None):
     if "=" in normalized or re.search(r"\b(qc|ri|rack)\b", normalized):
         _clarify("Câu này có mã hoặc bộ lọc cần giữ nguyên; hãy dùng mẫu lệnh trong trợ giúp.")
     if interpreter is None:
-        from .command_ai import interpret
-
-        interpreter = interpret
+        raise original_error
     catalog = [item for item in registry.describe() if item["id"] in ALLOWED_AI]
     answer = interpreter(text, catalog, today or local_day())
     if answer is None:
