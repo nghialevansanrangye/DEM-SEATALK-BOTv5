@@ -8,6 +8,7 @@ import time
 from . import mail_report, reconcile_bot, ri_report, wms_search, wms_sessions
 from .commands import CommandError, default_registry
 from .natural_commands import ReviewRequired, resolve
+from .handover_draft import serialized
 
 MAX_DISPLAY_ROWS = 100
 
@@ -136,6 +137,7 @@ class BotServices:
             "data": {"commands": self.registry.describe()},
         }
 
+    @serialized
     def _compare_handover(self, request):
         from . import handover
         from .handover_mail import pending_path
@@ -165,11 +167,13 @@ class BotServices:
         return {
             "ok": True,
             "command": request.command_id,
-            "message": "Gửi check gap để đối chiếu VNDB và VNDL; kết quả gộp trong một báo cáo SeaTalk.",
+            "message": "Gửi check gap để đối chiếu VNDB và VNDL; kết quả trả tại chat đang sử dụng. SeaTalk là kết nối tùy chọn.",
             "data": self.status(),
         }
 
     def _reconcile(self, request):
+        if reconcile_bot.reply_destination.get() is None:
+            return self._reconcile_chat(request)
         if not reconcile_bot.settings(self.data_dir).get("enabled"):
             raise CommandError("bot_disabled", "Thiết lập và bật bot trước khi yêu cầu đối chiếu.")
         # Avoid accepting a manual job that cannot currently use its warehouse.
@@ -186,6 +190,8 @@ class BotServices:
         }
 
     def _reconcile_all(self, request):
+        if reconcile_bot.reply_destination.get() is None:
+            return self._reconcile_chat(request)
         if not reconcile_bot.settings(self.data_dir).get("enabled"):
             raise CommandError("bot_disabled", "Thiết lập và bật bot trước khi yêu cầu đối chiếu.")
         sessions = wms_sessions.status(self.owner)

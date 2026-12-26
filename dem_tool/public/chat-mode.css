@@ -51,5 +51,35 @@ body.dem-chat-mode {overflow:hidden;}
 #chatCommandList .cmd-actions button.primary:hover {background:#175a35;transform:translateY(-1px);box-shadow:0 4px 10px rgba(29,111,66,.22);}
 #chatCommandList .cmd-actions button:hover:not(.primary) {background:#eef5f0;transform:translateY(-1px);}
 #workspaceChat .chat-result {overflow:auto;max-width:100%;}
+.handover-inline {margin-top:8px;}
+.handover-inline-row {display:flex;align-items:baseline;gap:10px;line-height:1.65;}
+.handover-inline-row span {overflow-wrap:anywhere;}
+.handover-inline-delete {border:0;background:transparent;color:#a32929;padding:0 3px;font:inherit;font-size:12px;cursor:pointer;flex-shrink:0;}
+.handover-inline-delete:hover {text-decoration:underline;}
+.handover-inline-delete:disabled {opacity:.45;cursor:default;}
+.handover-inline details {margin-top:8px;}
+.handover-controls {margin-top:14px;padding:14px;border:1px solid #cdded5;border-radius:12px;background:#f7fbf9;}
+.handover-add-form {display:flex;gap:8px;max-width:460px;margin:0 0 12px;}
+.handover-add-form input {min-width:0;flex:1;height:40px;box-sizing:border-box;padding:0 12px;border:1px solid #bdcfc5;border-radius:8px;background:#fff;font:inherit;transition:border-color .16s,box-shadow .16s;}
+.handover-add-form input:focus {outline:none;border-color:#1b7652;box-shadow:0 0 0 3px #1b76521a;}
+.handover-actions {display:flex;flex-wrap:wrap;gap:8px;}
+.handover-button {display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:9px 14px;border:1px solid #c9d9d0;border-radius:8px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:transform .15s,box-shadow .15s,background .15s;}
+.handover-button.secondary {background:white;color:#305b48;}
+.handover-button.primary {background:#196b49;color:white;border-color:#196b49;}
+.handover-button:hover:not(:disabled) {transform:translateY(-1px);box-shadow:0 3px 9px #1732241a;}
+.handover-button.secondary:hover:not(:disabled) {background:#eaf5ee;}
+.handover-button.primary:hover:not(:disabled) {background:#125638;}
+.handover-button:active:not(:disabled) {transform:translateY(0) scale(.98);box-shadow:none;}
+.handover-button:focus-visible,.handover-inline-delete:focus-visible {outline:2px solid #268262;outline-offset:3px;}
+.handover-button:disabled {opacity:.48;cursor:not-allowed;box-shadow:none;}
+.handover-button.is-loading {opacity:.85;}
+.handover-button.is-loading::before {content:'';width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:handover-spin .75s linear infinite;}
+.handover-notice {font-size:12px;color:#526b5d;margin:10px 0 0!important;}
+.handover-inline-delete {border-radius:5px;padding:1px 6px;transition:background .15s,transform .15s;}
+.handover-inline-delete:hover:not(:disabled) {background:#fae5e4;text-decoration:none;}
+.handover-inline-delete:active:not(:disabled) {transform:scale(.95);}
+@keyframes handover-spin {to {transform:rotate(360deg);}}
+@media(max-width:520px) {.handover-controls {padding:10px;}.handover-actions .handover-button {flex:1 1 145px;}.handover-add-form {max-width:none;}}
+@media(prefers-reduced-motion:reduce) {.handover-button,.handover-inline-delete,.handover-add-form input {transition:none;}.handover-button.is-loading::before {animation:none;}}
 #workspaceChat td,#workspaceChat th {padding:8px;border-bottom:1px solid var(--line);text-align:left;}
 @media(max-width:850px){#workspaceChat{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:8px;}#chatCommandList section{grid-template-columns:1fr;}}

@@ -11,6 +11,7 @@ from email.utils import make_msgid
 from pathlib import Path
 
 from . import mail_report as mail
+from .handover_draft import serialized
 
 
 def pending_path(data_dir, owner):
@@ -45,6 +46,7 @@ def actor_can_confirm(data_dir, owner, actor):
         return False
 
 
+@serialized
 def prepare(data_dir, owner, result):
     path = Path(result["report_path"])
     saved = dict(
@@ -123,6 +125,7 @@ def build_message(report, sender, attachment):
     return message, source["thread_id"]
 
 
+@serialized
 def confirm(data_dir, owner):
     try:
         report = json.loads(pending_path(data_dir, owner).read_text(encoding="utf-8"))
@@ -130,9 +133,9 @@ def confirm(data_dir, owner):
         raise mail.MailReportError(
             "Chưa có báo cáo SPX chờ gửi. Chạy đối soát SPX trước."
         ) from None
-    if not report.get("email_ready"):
+    if report.get("refresh_requires_update"):
         raise mail.MailReportError(
-            "Còn mã chưa xác định WMS hoặc trạng thái SPX của đơn dư; chưa gửi mail xác nhận."
+            "Đã tra lại trạng thái; bấm Cập nhật để đồng bộ nội dung mail và file trước khi gửi."
         )
     config = mail._configuration(data_dir)
     sender = config["sender"]

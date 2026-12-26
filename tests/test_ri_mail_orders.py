@@ -55,7 +55,29 @@ class MailOrdersTests(unittest.TestCase):
                 ["SPXVN4", "", "12/18/2026"],
                 ["SPXVN5", "Y", "46374.5"]]
         self.assertEqual(self.select(rows), ["SPXVN1", "SPXVN5"])
+        rows[0].append("Return 3PL")
+        for row in rows[1:]:
+            row.append("SPX Express")
         self.assertEqual(self.select(rows, "spx"), ["SPXVN2"])
+
+    def test_spx_requires_carrier_but_wh_does_not(self):
+        headers = ["LM Tracking Number", "Cancel After Checking", "Arrived Time", "Return 3PL"]
+        rows = [headers,
+                ["SPXVN1", "N", "12/18/2026", " SPX   Express "],
+                ["SPXVN2", "N", "12/18/2026", "Giao Hàng Nhanh"],
+                ["SPXVN3", "N", "12/18/2026", "GHN - Hàng Cồng Kềnh"],
+                ["SPXVN4", "N", "12/18/2026", ""],
+                ["SPXVN5", "Y", "12/18/2026", "Giao Hàng Nhanh"],
+                ["SPXVN6", "Y", "12/18/2026", ""],
+                ["SPXVN1", "N", "12/18/2026", "spx express"]]
+        self.assertEqual(self.select(rows, "spx"), ["SPXVN1"])
+        self.assertEqual(self.select(rows), ["SPXVN5", "SPXVN6"])
+        without_carrier = [row[:3] for row in rows]
+        self.assertEqual(self.select(without_carrier), ["SPXVN5", "SPXVN6"])
+        with self.assertRaisesRegex(RiFilterError, "Return 3PL"):
+            self.select(without_carrier, "spx")
+        with self.assertRaisesRegex(RiFilterError, "Return 3PL"):
+            self.select([headers + ["Return 3PL"], *rows[1:]], "spx")
 
     def test_missing_columns_fail_before_write(self):
         with self.assertRaises(RiFilterError):
@@ -190,10 +212,11 @@ class MailOrdersTests(unittest.TestCase):
                 pass
             book = {
                 "rows": [
-                    ["LM Tracking Number", "Cancel After Checking", "Arrived Time"],
-                    ["SPXVN1", "Y", "12/18/2026 09:00"],
-                    ["SPXVN2", "N", "12/18/2026 10:00"],
-                    ["SPXVN3", "N", "12/18/2026 11:00"],
+                    ["LM Tracking Number", "Cancel After Checking", "Arrived Time", "Return 3PL"],
+                    ["SPXVN1", "Y", "12/18/2026 09:00", "GHN"],
+                    ["SPXVN2", "N", "12/18/2026 10:00", "SPX Express"],
+                    ["SPXVN3", "N", "12/18/2026 11:00", "SPX Express"],
+                    ["GHN1", "N", "12/18/2026 11:00", "Giao Hàng Nhanh"],
                 ],
                 "available_sheets": ["sheet1"],
                 "date_1904": False,

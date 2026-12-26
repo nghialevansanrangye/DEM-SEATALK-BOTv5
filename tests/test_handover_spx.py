@@ -401,7 +401,10 @@ class MailIsolationTests(unittest.TestCase):
                     (report.parent / "email-body.txt").read_text(encoding="utf-8"),
                 )
                 self.assertNotIn("SECRET", str(result))
-            self.assertEqual(first["data"]["email_body"], second["data"]["email_body"])
+            self.assertEqual(first['data']['missing'], second['data']['missing'])
+            self.assertEqual(first['data']['extra'], second['data']['extra'])
+            self.assertIn('chưa xác minh', second['data']['email_body'])
+            self.assertTrue(second['data']['email_ready'])
             self.assertEqual(first["data"]["missing"], second["data"]["missing"])
             self.assertEqual(first["data"]["extra"], second["data"]["extra"])
             summary = first["seatalk_messages"][0]

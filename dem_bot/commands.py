@@ -243,7 +243,7 @@ def default_registry():
                 "Chạy QC, Judging và Receiving theo bản xem trước đã khai báo.",
                 ("qc chạy RIB00123 RIB00122",),
                 (
-                    r"qc (?:chay|run) (?P<good_basket>rib[a-z0-9_-]+|-) (?P<dame_basket>rib[a-z0-9_-]+|-)",
+                    r"qc (?:chay|run) (?P<good_basket>rib[a-z0-9_-]+|-) (?P<dame_basket>rib[a-z0-9_-]+|-)(?: backup (?P<backup_basket>rib[a-z0-9_-]+))?(?: turbo (?P<workers>[135]))?",
                 ),
             ),
             CommandSpec(
@@ -275,7 +275,7 @@ def default_registry():
             ),
             CommandSpec(
                 "inventory.reconcile_all",
-                "Đối chiếu VNDB và VNDL ngay, gửi một báo cáo SeaTalk tổng hợp.",
+                "Đối chiếu VNDB và VNDL; trả kết quả tại chat đang sử dụng.",
                 ("check gap", "đối chiếu cả hai", "đối chiếu 2 kho"),
                 (
                     r"check gap",
@@ -284,7 +284,7 @@ def default_registry():
             ),
             CommandSpec(
                 "inventory.reconcile",
-                "Đối chiếu Google Sheets với WMS ngay và gửi báo cáo SeaTalk.",
+                "Đối chiếu Google Sheets với WMS; trả kết quả tại chat đang sử dụng.",
                 ("đối chiếu VNDB", "đối chiếu VNDL"),
                 (r"(?:doi chieu|kiem tra ton|check) (?P<site>vndb|vndl)",),
             ),

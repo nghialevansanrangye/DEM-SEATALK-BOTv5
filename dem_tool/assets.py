@@ -50,4 +50,4 @@ def packaged_assets(root):
     missing = sorted(name for name in PUBLIC_ASSETS if not (base / name).is_file())
     if missing:
         raise FileNotFoundError("Missing workspace resources: " + ", ".join(missing))
-    return [(str(base / name), "dem_tool/public") for name in sorted(PUBLIC_ASSETS)]
+    return [(str(base / name), (base / name).parent.relative_to(root).as_posix()) for name in sorted(PUBLIC_ASSETS)]

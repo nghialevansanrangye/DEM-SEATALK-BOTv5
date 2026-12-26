@@ -6,6 +6,24 @@ from dem_bot.arriving_wms import ArrivalConnection
 
 
 class ArrivingTransportTests(unittest.TestCase):
+    def test_qc_task_is_resolved_when_scan_only_returns_asn(self):
+        api = Mock()
+        api.ri_qc_request.side_effect = [
+            {'retcode': 0, 'data': {'list': [{'asn': 'RIVNDL123456'}]}},
+            {'retcode': 0, 'data': {'task_id': 'QCVNDL123456'}},
+        ]
+        self.assertEqual(ArrivalConnection(api).confirmed('SPXVN123456A', 'VNDL', 'RIVNDL123456'), 'RIVNDL123456')
+        api.ri_qc_request.assert_called_with('riqc', 'search_asn', params={'asn': 'RIVNDL123456'})
+        api.arriving_request.assert_not_called()
+
+    def test_other_warehouse_task_does_not_confirm_arrival(self):
+        api = Mock()
+        api.ri_qc_request.side_effect = [
+            {'retcode': 0, 'data': {'asn': 'RIVNDL123456'}},
+            {'retcode': 0, 'data': {'task_id': 'QCVNDB123456'}},
+        ]
+        self.assertEqual(ArrivalConnection(api).confirmed('SPXVN123456A', 'VNDL', 'RIVNDL123456'), '')
+
     def setUp(self):
         self.api = DirectWms("offline-owner", lambda: {})
         self.api._ready = True

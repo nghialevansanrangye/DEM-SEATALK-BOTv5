@@ -15,6 +15,8 @@ LOC = "VNDB-DWH-01-01-11-01"
 
 class ServiceTests(unittest.TestCase):
     def setUp(self):
+        destination = reconcile_bot.reply_destination.set(('group', 'thread'))
+        self.addCleanup(reconcile_bot.reply_destination.reset, destination)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.addCleanup(gc.collect)
@@ -25,6 +27,21 @@ class ServiceTests(unittest.TestCase):
         self.settings = patch.object(reconcile_bot, "settings", return_value=self.config)
         self.settings.start()
         self.addCleanup(self.settings.stop)
+
+    def test_local_commands_work_without_seatalk_or_enabled_bot(self):
+        token = reconcile_bot.reply_destination.set(None)
+        self.config['enabled'] = False
+        try:
+            with patch.object(reconcile_bot, 'run_for_chat', return_value={'ok': True, 'message': 'Local result'}) as run, \
+                    patch.object(reconcile_bot, 'enqueue') as enqueue:
+                for text, sites in [('đối chiếu VNDB', ('VNDB',)), ('check gap', ('VNDL', 'VNDB'))]:
+                    result = self.service.execute(text)
+                    self.assertTrue(result['ok'])
+                    self.assertEqual(result['message'], 'Local result')
+                    self.assertEqual(run.call_args.kwargs['sites'], sites)
+                enqueue.assert_not_called()
+        finally:
+            reconcile_bot.reply_destination.reset(token)
 
     def test_unknown_command_has_no_job_or_network_side_effect(self):
         with (

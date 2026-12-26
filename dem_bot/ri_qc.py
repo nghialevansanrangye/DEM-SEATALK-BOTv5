@@ -44,7 +44,12 @@ def fail(message: str) -> NoReturn:
 class WmsRejected(CommandError):
     def __init__(self, area, action, retcode):
         self.retcode = retcode
-        super().__init__("qc_wms_rejected", f"WMS trả mã lỗi {retcode} tại {area}/{action}.")
+        detail = (
+            " (rổ có thể đã đầy/đóng, sai loại hàng hoặc item không nhận được vào rổ này)"
+            if area == "receiving" and action == "save_received_item" and retcode == -260019
+            else ""
+        )
+        super().__init__("qc_wms_rejected", f"WMS trả mã lỗi {retcode} tại {area}/{action}.{detail}")
 
 
 def integer(value, label, minimum=0):
@@ -189,6 +194,20 @@ def qc_dates(info):
             integer(value, field)
         dates[field] = None if value in (None, 0) else value
     return dates
+
+
+def qc_date_payload(info):
+    """Use the supplied timestamps and an exact whole-day shelf life."""
+    dates = qc_dates(info)
+    start, end = dates['production_date'], dates['expiration_date']
+    if start is None and end is None:
+        return dict(dates, lifecycle=0)
+    if start is None or end is None:
+        fail('SKU thiếu NSX hoặc HSD; cần đủ hai ngày trước khi QC.')
+    days, remainder = divmod(end - start, 86400)
+    if days <= 0 or remainder:
+        fail('NSX/HSD không hợp lệ: HSD phải sau NSX và chênh lệch nguyên ngày.')
+    return dict(dates, lifecycle=days)
 
 
 def call(api, area, action, *, params=None, body=None):
@@ -382,6 +401,8 @@ class Flow:
             for sku, info in order["skus"].items()
             if code == sku or code in info.get("barcodes", [])
         ]
+        if order.get('needs_arrival') and not matches:
+            return {'status': 'unmatched', 'awb': awb, 'code': code}
         if not matches:
             # Reuse the saved task. Only fall back after an empty/unresolved
             # lookup, never after ambiguity, a conflicting SKU or transport error.
@@ -417,6 +438,8 @@ class Flow:
         for awb in awbs:
             if awb in d["orders"]:
                 order = d["orders"][awb]
+                if order.get("needs_arrival"):
+                    continue
                 if not order.get("done") and not self.has_writes(order):
                     refreshed = {}
                     for sku in order["skus"]:
@@ -440,7 +463,14 @@ class Flow:
                 # ASN is already the search key; return_tn is a different identifier.
                 asn = awb
             else:
-                found = rows(api, "riqc", "scan_sheet_id", {"sheet_id": awb})
+                try:
+                    found = rows(api, "riqc", "scan_sheet_id", {"sheet_id": awb})
+                except WmsRejected:
+                    found = []
+                if not found:
+                    from .qc_arrival import preview
+                    additions[awb] = preview(api, awb, d['site'], default_good)
+                    continue
                 if len(found) != 1 or str(found[0].get("return_tn") or "").upper() != awb:
                     fail(awb + ": không xác định được duy nhất ASN.")
                 asn = found[0].get("asn", "")
@@ -448,7 +478,14 @@ class Flow:
                 detected = re.match(r"RI(VNDL|VNDB)", asn)
                 actual = detected.group(1) if detected else "chưa xác định"
                 fail(awb + ": SAI KHO — đơn thuộc " + actual + "; đang chọn " + d["site"] + ".")
-            meta = call(api, "riqc", "search_asn", params={"asn": asn})
+            try:
+                meta = call(api, "riqc", "search_asn", params={"asn": asn})
+            except WmsRejected:
+                meta = {}
+            if not meta.get('task_id'):
+                from .qc_arrival import preview
+                additions[awb] = preview(api, awb, d['site'], default_good)
+                continue
             task = meta.get("task_id", "")
             if not task.startswith("QC" + d["site"]):
                 detected = re.match(r"QC(VNDL|VNDB)", task)
@@ -623,6 +660,8 @@ class Flow:
                 fail("Nhập rổ " + label + " cho hàng trong lượt.")
         if baskets[0] == baskets[1]:
             fail("Rổ Good và Dame phải khác nhau.")
+        if len(baskets) > 2 and baskets[2] and not re.fullmatch(r"RIB[A-Z0-9_-]+", baskets[2]):
+            fail("Mã rổ phụ không hợp lệ.")
         if not d["orders"]:
             fail("Chưa có vận đơn.")
         errors = {}
@@ -706,9 +745,13 @@ class Flow:
                     order["progress"] = next_status
                     order.pop("error", None)
                 self.save()
-            if retry and retryable_receiving:
+            if retry and retryable_receiving and retry_round < 3:
                 receive_failed = set(retryable_receiving)
                 stages.append(("receiving_retry", "Receiving · đang chờ thử lại", "Đã Receiving"))
+            elif retry and retryable_receiving:
+                for awb in retryable_receiving:
+                    errors[awb] += ' Đã hết 3 lượt thử Receiving; kiểm tra WMS rồi bấm chạy tiếp.'
+                    d['orders'][awb]['error'] = errors[awb]
         d["state"] = "paused" if errors else "done"
         self.save()
         if errors:
@@ -718,8 +761,24 @@ class Flow:
             )
         return f"Đã hoàn tất {len(d['orders'])} vận đơn: QC → Judging → Receiving. Bạn tự đóng rổ."
 
+    def run_selected(self, api, baskets, workers=1):
+        if workers == 1:
+            return self.run(api, baskets)
+        from .qc_parallel import run
+        return run(self, api, baskets, workers)
+
     def run_order(self, api, baskets, awb, o, stage=None):
         d = self.draft
+        if o.get('needs_arrival'):
+            if o.get('local_edit'):
+                fail('Khai báo đã sửa sau khi ghi WMS; kiểm tra lại đơn trước khi Arriving.')
+            for sku, info in o['skus'].items():
+                if sum(e['qty'] for e in o['entries'] if e['sku'] == sku) != info['qty']:
+                    fail(awb + ' / ' + sku + ': cần khai báo đủ Good + Dame trước khi chạy.')
+            from .qc_arrival import admit
+            admit(self, api, awb, o)
+        for info in o['skus'].values():
+            qc_date_payload(info)
         for o in [o]:
             if o.get("local_edit"):
                 fail("Khai báo đã sửa sau khi ghi WMS; xử lý đơn này trực tiếp trên WMS.")
@@ -741,12 +800,12 @@ class Flow:
                     if rejection:
                         if "/qc/" in uncertain[0] and rejection[0] == -200001:
                             sent = json.loads(self.receipt(uncertain[0])[0])
-                            # Only retry the old dated request, after live quantities
+                            # Retry only a changed date payload, after live quantities
                             # prove that every accepted write is still accounted for.
-                            if (
-                                sent.get("production_date")
-                                or sent.get("expiration_date")
-                                or sent.get("lifecycle")
+                            info = o['skus'].get(sent.get('sku_id'))
+                            corrected = qc_date_payload(info) if info is not None else None
+                            if corrected is not None and any(
+                                sent.get(field) != value for field, value in corrected.items()
                             ):
                                 current = rows(
                                     api, "riqc", "get_qc_work_list", {"task_id": o["task"]}
@@ -909,16 +968,13 @@ class Flow:
                     for r in current
                 ):
                     fail("Số lượng QC trên WMS khác lịch sử lượt chạy; không ghi tiếp.")
-            # Match the working FDauto QC protocol. Catalog dates are not a
-            # declaration of this returned batch's manufacturing/expiry dates.
+            # Keep timestamps intact; derive lifecycle from their exact difference.
             payload = dict(
                 task_id=task,
                 sku_id=sku,
                 batch_qty=entry["qty"],
                 sku_quality=entry["quality"],
-                production_date=None,
-                expiration_date=None,
-                lifecycle=0,
+                **qc_date_payload(o['skus'][sku]),
                 remark=entry["qc_note"],
                 return_qc_images=[],
                 return_qc_videos=[],
@@ -1162,26 +1218,64 @@ class Flow:
                 o.setdefault("receive_items", {}).setdefault(sku, {})[itemno] = dict(item)
                 self.save()
                 basket = baskets[quality]
+                backup_basket = baskets[2] if len(baskets) > 2 else None
                 key = asn + "/receive/" + sku + "/" + itemno
                 if self.receipt(key):
                     fail(
                         "Item đã gửi Receiving nhưng WMS vẫn báo còn hàng; cần kiểm tra, không nhận trùng."
                     )
-                scan = call(api, "receiving", "scan_device_id", body={"device_id": basket})
-                if scan.get("device_id", basket).upper() != basket:
-                    fail("WMS trả về rổ khác rổ đã chọn.")
-                call(api, "receiving", "select_receiving_asn", body={"inbound_id": asn})
-                body = dict(
-                    device_id=basket,
-                    inbound_id=asn,
-                    item_no=itemno,
-                    sku_id=sku,
-                    qty=qty,
-                    uid_list=[],
-                )
-                o.setdefault("receive_baselines", {})[key] = self.received_quantity(api, body)
-                self.save()
-                saved = self.write(api, "receiving", "save_received_item", key, body)
+
+                def _receive_into(target_basket):
+                    scan = call(api, "receiving", "scan_device_id", body={"device_id": target_basket})
+                    if scan.get("device_id", target_basket).upper() != target_basket:
+                        fail("WMS trả về rổ khác rổ đã chọn.")
+                    call(api, "receiving", "select_receiving_asn", body={"inbound_id": asn})
+                    body = dict(
+                        device_id=target_basket,
+                        inbound_id=asn,
+                        item_no=itemno,
+                        sku_id=sku,
+                        qty=qty,
+                        uid_list=[],
+                    )
+                    o.setdefault("receive_baselines", {})[key] = self.received_quantity(api, body)
+                    self.save()
+                    return body, self.write(api, "receiving", "save_received_item", key, body)
+
+                try:
+                    _, saved = _receive_into(basket)
+                except WmsRejected:
+                    if not backup_basket or backup_basket == basket:
+                        raise
+                    raw_sent = self.receipt(key)
+                    sent = json.loads(raw_sent[0]) if raw_sent else {}
+                    baseline = o.get("receive_baselines", {}).get(key)
+                    call(api, "receiving", "select_receiving_asn", body={"inbound_id": asn})
+                    pending_items = rows(
+                        api,
+                        "receiving",
+                        "get_to_receive_item_list",
+                        {"inbound_id": asn, "sku_id": sku, "qc_item_no": ""},
+                    )
+                    matched_items = [it for it in pending_items if it.get("item_no") == itemno]
+                    actual = self.received_quantity(api, sent) if sent else None
+                    if not (
+                        type(baseline) is int
+                        and actual == baseline
+                        and len(matched_items) == 1
+                        and matched_items[0].get("receivable_qty") == qty
+                    ):
+                        raise
+                    with self.cx:
+                        self.cx.execute(
+                            "DELETE FROM ri_qc_receipts WHERE site=? AND step=? AND response IS NULL",
+                            (d["site"], key),
+                        )
+                        self.cx.execute(
+                            "DELETE FROM ri_qc_errors WHERE site=? AND step=?",
+                            (d["site"], key),
+                        )
+                    _, saved = _receive_into(backup_basket)
                 if saved.get("is_item_all_received") is not True:
                     fail("WMS chưa xác nhận nhận đủ item; cần kiểm tra.")
             verify = rows(
@@ -1347,12 +1441,16 @@ def execute_run(db, owner, actor, request):
                     _LOCK.release()
                     locked = False
                     try:
-                        message = flow.run(
+                        baskets = [
+                            request.args["good_basket"].upper(),
+                            request.args["dame_basket"].upper(),
+                        ]
+                        if request.args.get("backup_basket"):
+                            baskets.append(request.args["backup_basket"].upper())
+                        message = flow.run_selected(
                             api,
-                            [
-                                request.args["good_basket"].upper(),
-                                request.args["dame_basket"].upper(),
-                            ],
+                            baskets,
+                            int(request.args.get("workers") or 1),
                         )
                     finally:
                         # Finish any current scan before disposing its read connection.

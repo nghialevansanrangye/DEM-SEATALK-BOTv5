@@ -91,6 +91,7 @@ class HandoverMailTests(unittest.TestCase):
         for failure in (False, True):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
                 report = self.report()
+                report.update(email_ready=False, unknown=['SPXVN01'], spx_unknown_extra=['SPXVN02'])
                 folder = Path(tmp) / "handover"
                 folder.mkdir()
                 attachment = folder / "report.xlsx"

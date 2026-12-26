@@ -34,7 +34,7 @@ def initialize(cx):
 
 def scan_key(draft, awb, sku):
     order = draft["orders"][awb]
-    parts = [draft["id"], draft["site"], order["task"], awb, sku]
+    parts = [draft["id"], draft["site"], order.get("inspection_task", order["task"]), awb, sku]
     # Existing drafts keep their old key for migration. Every new order gets a
     # token, including re-added orders with the same WMS task/SKU.
     if order.get("scan_token"):

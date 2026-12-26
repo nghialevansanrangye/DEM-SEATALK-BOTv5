@@ -1,0 +1,52 @@
+<!doctype html><meta charset="utf-8"><title>SPX draft offline regression</title>
+<link rel="stylesheet" href="../dem_tool/public/chat-mode.css">
+<style>body{font:14px system-ui;background:#f4f7f6;color:#153d34;margin:24px} .main{max-width:1000px;margin:auto} .chat-bubble{background:#edf5f1;padding:20px;border-radius:16px} #workspaceChat[hidden]{display:none}</style>
+<select id="demMode"><option value="chat">Chat</option></select><main class="main"></main><pre id="result">Running</pre>
+<script>
+let revision = 'v1', calls = [];
+window.fetch = async (url, options) => {
+  const args = JSON.parse(options.body).args;
+  calls.push({url, args});
+  const data = {revision, codes:['SPXVN1','SPXVN2'], statuses:{SPXVN1:'returned',SPXVN2:'unknown'}, unresolved_codes:['SPXVN2'], extra_count:1,email_body:'Mail preview'};
+  if (args[0] === 'refresh') { revision = 'refreshed'; data.revision = revision; data.statuses.SPXVN2='other'; data.unresolved_codes=[]; data.requires_update=true; }
+  data.sent_codes=['SPXVN9'];data.missing_codes=[];
+  if (args[0] === 'update') { revision = 'v2'; data.revision = revision; data.codes = args[1].codes; data.missing_codes=args[1].missing_codes||[]; }
+  return {ok:true,json:async()=>({ok:true,data,message:'Updated'})};
+};
+</script>
+<script src="../dem_tool/public/chat-mode.js"></script>
+<script>
+(async()=>{
+ const tick=()=>new Promise(r=>setTimeout(r,0));
+ const button=t=>Array.from(document.querySelectorAll('button')).find(b=>b.textContent===t);
+ const check=(value,message)=>{if(!value)throw Error(message);};
+ try {
+  button('Mở bản nháp SPX').click(); await tick();
+  if (new URLSearchParams(location.search).has('preview')) {
+    document.getElementById('demMode').dispatchEvent(new Event('change'));
+    document.getElementById('result').textContent='Preview'; return;
+  }
+  check(document.querySelectorAll('.handover-inline-row').length===2,'Initial inline rows');
+  button('Xóa').click();
+  check(button('Xác nhận gửi bản này').disabled,'Dirty cannot confirm');
+  button('Tra lại mã chưa xác minh').click(); await tick();
+  check(calls[1].args[0]==='refresh','Refresh API');
+  check(document.querySelectorAll('.handover-inline-row').length===1,'Refresh keeps deletion');
+  check(button('Xác nhận gửi bản này').disabled,'Refresh requires update');
+  button('Cập nhật').click(); await tick();
+  check(calls[2].args[0]==='update','Update API');
+  check(calls[2].args[1].codes.join(',')==='SPXVN2','Removal payload');
+  check(calls.every(c=>c.args[0]!=='confirm'),'Update never sends');
+  check(!button('Xác nhận gửi bản này').disabled,'Saved can confirm');
+  const missingInput=document.querySelector('[aria-label="Mã đơn thiếu mới"]');
+  missingInput.value='SPXVN9';missingInput.closest('form').requestSubmit();
+  check(button('Xác nhận gửi bản này').disabled,'Missing edit needs update');
+  button('Cập nhật').click();await tick();
+  check(calls[3].args[1].missing_codes.join(',')==='SPXVN9','Missing codes saved');
+  check(!!document.querySelector('[aria-label="Xóa đơn thiếu SPXVN9"]'),'Missing inline delete available');
+  button('Xác nhận gửi bản này').click(); await tick();
+  check(calls[4].args[1].revision==='v2','Confirm current revision');
+  document.getElementById('result').textContent='PASS: 13 checks';
+ } catch(e) {document.getElementById('result').textContent='FAIL: '+e.message;}
+})();
+</script>

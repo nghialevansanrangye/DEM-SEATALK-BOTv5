@@ -80,7 +80,25 @@ class ArrivalConnection:
             item, actual = record(data, code, site)
         except (ValueError, TypeError):
             return ""
+        if asn and actual != asn:
+            return ""
         task = item.get("task_id") or item.get("qc_task_id")
+        if not task:
+            # scan_sheet_id may return only the ASN. QC itself obtains its task
+            # from search_asn, so a missing task on the scan is not non-arrival.
+            try:
+                detail = response_data(self.api.ri_qc_request(
+                    'riqc', 'search_asn', params={'asn': actual}
+                ))
+            except ArrivalRejected:
+                return ""
+            if not isinstance(detail, dict):
+                return ""
+            if any(detail.get(field) and detail[field] != actual for field in ('asn', 'inbound_id')):
+                return ""
+            task = detail.get('task_id')
+            if not isinstance(task, str) or not task.startswith('QC' + site):
+                return ""
         if (
             not isinstance(task, (str, int))
             or isinstance(task, bool)

@@ -342,8 +342,6 @@ def run(data_dir, site=None, done_date=None, return_3pl=None, filters=None, expo
     if held is None:
         raise ReportError("Đang có lượt xuất báo cáo; chờ lượt đó hoàn tất.")
     try:
-        if seatalk.load_config(data_dir) is None:
-            raise ReportError("Chưa bật nơi nhận SeaTalk; cấu hình SeaTalk trước khi xuất.")
         results = []
         for warehouse in ((site,) if site else ("VNDL", "VNDB")):
             path = None

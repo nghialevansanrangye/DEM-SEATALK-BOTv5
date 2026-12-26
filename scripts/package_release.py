@@ -71,6 +71,8 @@ def included(path, root=ROOT):
     if relative.parts[0] not in DIRECTORIES or (path.suffix.lower() not in SUFFIXES):
         return False
     name = path.name.lower()
+    if name == "private.json":
+        return False
     if any(
         word in name for word in ("client_secret", "storage_state", "credential", "token", "cookie")
     ):

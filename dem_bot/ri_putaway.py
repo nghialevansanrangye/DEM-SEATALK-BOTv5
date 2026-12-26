@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 from . import ri_report, ri_sheet, wms_sessions
 from .ri_sheet_records import sheet_index
+from .ri_sheet_sync import MARKER, read_notes
 from . import ri_putaway_store
 
 
@@ -113,9 +114,31 @@ def sheet_plan(data_dir, site, snapshot, *, read_cache=None, all_records=None, r
             ):
                 raise PutawayError("Sheet thiếu hoặc trùng cột SKU, WMS Qty, Location_id.")
             identities = sheet_index(headers[0], grid)
+            notes_key = (workbook_id, title, "notes")
+            if notes_key not in read_cache:
+                if headers[0].count("LM Tracking Number") == 1:
+                    read_cache[notes_key] = read_notes(
+                        ri_sheet._get, session, base, title,
+                        headers[0].index("LM Tracking Number"), len(grid),
+                    )
+                else:
+                    read_cache[notes_key] = {}
+            markers = {}
+            for number, note in read_cache[notes_key].items():
+                found = MARKER.findall(note)
+                for key, signature in found:
+                    markers.setdefault(key, []).append((number, signature, len(found)))
             indexes = [headers[0].index(h) for h in ("Sku", "WMS Qty", "Location_id")]
             for record in records:
-                matches = identities.get(record["fingerprint"], [])
+                marked = markers.get(record["source_key"], [])
+                if marked:
+                    if (len(marked) != 1 or marked[0][2] != 1
+                            or marked[0][1] != record["fingerprint"]
+                            or not 2 <= marked[0][0] <= len(grid)):
+                        raise PutawayError("Định danh dòng Sheet bị trùng hoặc thay đổi; chưa rack SKU này.")
+                    matches = [marked[0][0]]
+                else:
+                    matches = identities.get(record["fingerprint"], [])
                 if len(matches) != 1:
                     raise PutawayError(
                         "Không xác định được duy nhất bản ghi RI trên Sheet; cập nhật lại trước khi rack."

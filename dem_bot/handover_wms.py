@@ -112,7 +112,7 @@ def reconcile(sent, received, evidence):
     }
 
 
-def email_body(day, sent_count, received_count, missing, extra):
+def email_body(day, sent_count, received_count, missing, extra, unknown=()):
     return (
         f"Dear team Mega SOC Đà Nẵng,\n\n"
         f"Kho VND xác nhận danh sách đơn hàng đã nhận bàn giao ngày {day:%d.%m.%Y}\n"
@@ -122,5 +122,7 @@ def email_body(day, sent_count, received_count, missing, extra):
         + "\n\n"
         + f"- Danh sách đơn WH nhận dư so với file bàn giao: {len(extra)}\n"
         + "\n".join(extra)
+        + ("\n\n- Các mã chưa xác minh trạng thái hệ thống (kết quả theo bảng đối soát đã xác nhận):\n"
+           + "\n".join(sorted(set(unknown))) if unknown else "")
         + "\n\nChi tiết ở file đính kèm.\n\nThanks, best Regards!"
     )

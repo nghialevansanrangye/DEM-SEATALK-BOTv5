@@ -70,7 +70,16 @@ def query(root, codes, *, session=None):
         from .spx_login import login
 
         login(root, codes[0])
-        return _query(root, codes)
+        statuses = _query(root, codes)
+        # Newly authenticated sessions may briefly return an empty search result.
+        # Keep resolved evidence and retry only unresolved codes, without another login.
+        for delay in (1, 2):
+            unresolved = [code for code in codes if _state(statuses.get(code)) == "unknown"]
+            if not unresolved:
+                break
+            time.sleep(delay)
+            statuses.update(_query(root, unresolved))
+        return statuses
 
 
 def _build_headers(config):

@@ -822,6 +822,13 @@ class DirectWms:
                 preview.closed.set()
                 preview.session.close()
 
+    @contextmanager
+    def qc_worker_session(self):
+        """Private transport/cookie jar per QC worker; never registered globally."""
+        with self.qc_preview_session() as worker:
+            worker._qc_read_only = False
+            yield worker
+
     def open(self, request, timeout=20):
         url = urlsplit(request.full_url)
         if (
@@ -886,7 +893,7 @@ class DirectWms:
     def arriving_request(self, action, body):
         """Dedicated allowlist; reuse scoped session without touching basket cookies."""
         paths = {"scan": "scan_sheet_id", "accept": "create_accept_reject_arrival"}
-        if action not in paths or not isinstance(body, dict) or self._qc_read_only:
+        if action not in paths or not isinstance(body, dict) or (self._qc_read_only and action != 'scan'):
             raise ValueError("API Arriving không được hỗ trợ trong kết nối này.")
         with self.lock:
             if not self.ready or self.site not in ("VNDL", "VNDB"):
@@ -904,6 +911,7 @@ class DirectWms:
         only selects a known WMS path in the currently scoped warehouse.
         """
         endpoints = {
+            "riasn": {"search_asn_detail": "GET", "get_oms_sku_list": "GET"},
             "riqc": {
                 "scan_sheet_id": "GET",
                 "scan_sku_id": "GET",
@@ -931,7 +939,7 @@ class DirectWms:
             },
         }
         method = endpoints.get(area, {}).get(action)
-        if getattr(self, "_qc_read_only", False) and (area != "riqc" or method != "GET"):
+        if getattr(self, "_qc_read_only", False) and (area not in ("riqc", "riasn") or method != "GET"):
             raise ValueError("Phiên tra đơn chỉ được đọc thông tin QC.")
         if (
             method is None

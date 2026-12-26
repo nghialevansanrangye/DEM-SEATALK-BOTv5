@@ -91,6 +91,7 @@ class DesktopController:
             "mail_threads": self.mail_threads,
             "save_qc_scan_state": self.save_qc_scan_state,
             "arriving": self.arriving,
+            "handover_draft": self.handover_draft,
         }
         try:
             return handlers[method](*args)
@@ -102,6 +103,13 @@ class DesktopController:
 
     def arriving(self, action, payload=None):
         return self.runtime.arriving(action, payload)
+
+    def handover_draft(self, action, payload=None):
+        from .handover_draft import request
+        try:
+            return request(self.runtime.data_dir, self.runtime.owner, action, payload)
+        except mail_report.MailReportError as error:
+            return {"ok": False, "message": str(error)}
 
     def mail_threads(self, action, payload=None):
         from . import mail_threads

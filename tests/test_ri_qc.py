@@ -487,6 +487,52 @@ class QcTests(unittest.TestCase):
         self.assertIsNone(self.api.saved[1]["production_date"])
         self.assertEqual(len(self.api.received), 2)
 
+    def test_rejected_455_days_resumes_with_450_without_repeating_good(self):
+        self.api.dates = dict(production_date=1791676800, expiration_date=1830556800)
+        self.prepare()
+        original_write = ri_qc.Flow.write
+        original_request = self.api.ri_qc_request
+
+        def old_write(flow, api, area, action, key, body):
+            if action == 'save_qc_batch' and body['sku_quality'] == 1:
+                body = dict(body, lifecycle=455)
+            return original_write(flow, api, area, action, key, body)
+
+        def validate(area, action, **kwargs):
+            if action == 'save_qc_batch' and kwargs['body']['lifecycle'] != 450:
+                return dict(retcode=-200001, data=None)
+            return original_request(area, action, **kwargs)
+
+        with patch.object(self.api, 'ri_qc_request', validate):
+            with patch.object(ri_qc.Flow, 'write', old_write):
+                with self.assertRaises(CommandError):
+                    self.command('qc chạy RIB1 RIB2')
+            self.assertEqual(len(self.api.saved), 1)
+            self.assertTrue(self.command('qc chạy RIB1 RIB2')['ok'])
+        self.assertEqual(len(self.api.saved), 2)
+        for payload in self.api.saved:
+            self.assertEqual(payload['production_date'], 1791676800)
+            self.assertEqual(payload['expiration_date'], 1830556800)
+            self.assertEqual(payload['lifecycle'], 450)
+
+    def test_corrected_date_rejection_is_not_replayed_unchanged(self):
+        self.api.dates = dict(production_date=1791676800, expiration_date=1830556800)
+        self.prepare()
+        original_request = self.api.ri_qc_request
+        attempts = []
+
+        def reject(area, action, **kwargs):
+            if action == 'save_qc_batch':
+                attempts.append(kwargs['body'])
+                return dict(retcode=-200001, data=None)
+            return original_request(area, action, **kwargs)
+
+        with patch.object(self.api, 'ri_qc_request', reject):
+            for _ in range(2):
+                with self.assertRaises(CommandError):
+                    self.command('qc chạy RIB1 RIB2')
+        self.assertEqual(len(attempts), 1)
+
     def test_legacy_rejection_does_not_replay_after_external_qc(self):
         self.legacy_date_failure()
         # Another tool has changed the task since the rejection.
@@ -982,8 +1028,9 @@ class QcTests(unittest.TestCase):
 
         self.api.ri_qc_request = reject
         with patch.object(threading.Event, "wait", side_effect=lambda timeout: len(attempts) >= 4):
-            self.command("qc chạy RIB1 RIB2")
-        self.assertEqual(len(attempts), 4)  # Continues until the operator requests Stop.
+            with self.assertRaises(CommandError):
+                self.command("qc chạy RIB1 RIB2")
+        self.assertEqual(len(attempts), 4)  # Initial attempt plus three bounded retries.
         saved = len(self.api.saved)
         judged = len(self.api.judged)
         self.api.ri_qc_request = original
@@ -1192,6 +1239,24 @@ class QcTests(unittest.TestCase):
         self.assertTrue(self.command("qc chạy RIBGOOD RIBDAME")["ok"])
         self.assertEqual(len(self.api.received), 2)
 
+    def test_receiving_stops_after_three_retries_and_can_resume(self):
+        self.prepare()
+        original = ri_qc.Flow.run_order
+        attempts = []
+        def rejected(flow, api, baskets, awb, order, stage=None):
+            if stage == 'receiving':
+                attempts.append(awb)
+                raise ri_qc.WmsRejected('receiving', 'get_working_list', 123)
+            return original(flow, api, baskets, awb, order, stage=stage)
+        with patch.object(ri_qc.Flow, 'run_order', rejected), patch.object(threading.Event, 'wait', return_value=False):
+            with self.assertRaises(CommandError):
+                self.command('qc chạy RIBGOOD RIBDAME')
+        self.assertEqual(len(attempts), 4)
+        self.assertEqual(len(self.api.saved), 2)
+        self.assertTrue(self.command('qc chạy RIBGOOD RIBDAME')['ok'])
+        self.assertEqual(len(self.api.saved), 2)
+        self.assertEqual(len(self.api.received), 2)
+
     def test_read_failure_retry_is_bounded(self):
         self.prepare()
         original = self.api.handle
@@ -1253,7 +1318,7 @@ class QcTests(unittest.TestCase):
         self.command("qc good SPXVN1 12_34 2")
         self.assertTrue(self.command("qc chạy RIB1 RIB2")["ok"])
 
-    def test_catalog_dates_are_not_submitted_for_good_and_damage_both_warehouses(self):
+    def test_dates_are_submitted_for_good_and_damage_both_warehouses(self):
         for site in ("VNDL", "VNDB"):
             with self.subTest(site=site):
                 self.db = str(Path(self.tmp.name) / (site + ".db"))
@@ -1266,9 +1331,9 @@ class QcTests(unittest.TestCase):
                 self.command("qc dame SPXVN1 12_34 1 wh 100 | RÁCH | LỖI WH")
                 self.command("qc chạy RIB1 RIB2")
                 for payload in self.api.saved:
-                    self.assertIsNone(payload["production_date"])
-                    self.assertIsNone(payload["expiration_date"])
-                    self.assertEqual(payload["lifecycle"], 0)
+                    self.assertEqual(payload["production_date"], 1767200400)
+                    self.assertEqual(payload["expiration_date"], 1830272400)
+                    self.assertEqual(payload["lifecycle"], 730)
 
     def test_date_change_before_run_stops_before_writes(self):
         self.prepare()
@@ -1290,6 +1355,64 @@ class QcTests(unittest.TestCase):
             ri_qc.qc_dates({"production_date": 1767200400, "expiration_date": 0}),
             dict(production_date=1767200400, expiration_date=None),
         )
+
+    def test_lifecycle_uses_exact_dates_instead_of_stale_value(self):
+        result = ri_qc.qc_date_payload(dict(production_date=1791158400,
+                                          expiration_date=1884470400, lifecycle=365))
+        self.assertEqual(result['lifecycle'], 1080)
+        self.assertEqual(result['production_date'], 1791158400)
+        self.assertEqual(result['expiration_date'], 1884470400)
+
+    def test_invalid_date_pairs_block_before_qc(self):
+        for dates in (dict(production_date=1791158400),
+                      dict(production_date=1791158400, expiration_date=1791158399),
+                      dict(production_date=1791158400, expiration_date=1791244801)):
+            with self.subTest(dates=dates), self.assertRaises(CommandError):
+                ri_qc.qc_date_payload(dates)
+
+    def test_missing_expiry_blocks_without_sending_qc(self):
+        self.api.dates = dict(production_date=1791158400, expiration_date=0)
+        self.prepare()
+        with self.assertRaises(CommandError):
+            self.command('qc chạy RIB1 RIB2')
+        self.assertEqual(self.api.saved, [])
+
+    def test_backup_basket_command_parse_and_fallback_on_260019(self):
+        req = default_registry().parse("qc chạy RIBGOOD RIBDAME backup RIBBACKUP turbo 5")
+        self.assertEqual(req.args["good_basket"], "RIBGOOD")
+        self.assertEqual(req.args["dame_basket"], "RIBDAME")
+        self.assertEqual(req.args["backup_basket"], "RIBBACKUP")
+        self.assertEqual(req.args["workers"], "5")
+
+        self.command("qc xem VNDL SPXVN1")
+        self.command("qc good SPXVN1 12_34 2")
+        original = self.api.handle
+
+        def reject_primary(area, action, p, b):
+            if action == "save_received_item" and (b or {}).get("device_id") == "RIBGOOD":
+                return {"retcode": -260019, "message": "basket full"}
+            return original(area, action, p, b)
+
+        self.api.handle = reject_primary
+        result = self.command("qc chạy RIBGOOD RIBDAME backup RIBBACKUP")
+        self.assertTrue(result["ok"])
+        self.assertTrue(any(r.get("device_id") == "RIBBACKUP" for r in self.api.received))
+
+    def test_260019_error_message_is_clear_when_no_backup(self):
+        self.command("qc xem VNDL SPXVN1")
+        self.command("qc good SPXVN1 12_34 2")
+        original = self.api.handle
+
+        def reject(area, action, p, b):
+            if action == "save_received_item":
+                return {"retcode": -260019, "message": "basket full"}
+            return original(area, action, p, b)
+
+        self.api.handle = reject
+        with self.assertRaises(CommandError) as ctx:
+            self.command("qc chạy RIBGOOD RIBDAME")
+        self.assertIn("-260019", str(ctx.exception))
+        self.assertIn("rổ có thể đã đầy/đóng", str(ctx.exception))
 
 
 if __name__ == "__main__":

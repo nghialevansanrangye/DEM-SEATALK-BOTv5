@@ -6,6 +6,26 @@ from dem_bot.spx_session import SpxError, SpxLoginRequired, SpxRequestRejected, 
 
 
 class LoginTests(unittest.TestCase):
+    def test_new_session_retries_only_unresolved_orders(self):
+        with (patch.object(handover_spx, '_query', side_effect=[
+            SpxLoginRequired('expired'),
+            {'SPXVN1': {'state': 'returned'}, 'SPXVN2': {'state': 'unknown'}},
+            {'SPXVN2': {'state': 'other'}}
+        ]) as query, patch('dem_bot.spx_login.login'), patch.object(handover_spx.time, 'sleep')):
+            result = handover_spx.query('.', ['SPXVN1', 'SPXVN2'])
+            self.assertEqual(result['SPXVN1']['state'], 'returned')
+            self.assertEqual(result['SPXVN2']['state'], 'other')
+            self.assertEqual(query.call_args.args[1], ['SPXVN2'])
+
+    def test_post_login_unknown_retries_are_bounded(self):
+        unknown = {'SPXVN1': {'state': 'unknown'}}
+        with (patch.object(handover_spx, '_query', side_effect=[
+            SpxLoginRequired('expired'), unknown, unknown, unknown
+        ]) as query, patch('dem_bot.spx_login.login') as login, patch.object(handover_spx.time, 'sleep')):
+            self.assertEqual(handover_spx.query('.', ['SPXVN1']), unknown)
+            self.assertEqual(query.call_count, 4)
+            login.assert_called_once()
+
     def test_403_opens_login_then_retries_once(self):
         with (
             patch.object(

@@ -242,7 +242,7 @@ class RiReportTests(unittest.TestCase):
             patch.object(
                 ri_report, "export_one", return_value=("report.xlsx", workbook())
             ) as exporting,
-            patch.object(seatalk, "load_config", return_value={"enabled": True}),
+            patch.object(seatalk, "load_config", return_value=None) as channel_config,
             patch.object(
                 ri_report.ri_sheet,
                 "append_report",
@@ -255,6 +255,7 @@ class RiReportTests(unittest.TestCase):
                 self.assertEqual(exporting.call_args.kwargs["export_date"], "23/11/2026")
                 self.assertEqual(writing.call_args.kwargs, {})
                 self.assertNotIn("Done Time", result["message"])
+            channel_config.assert_not_called()
 
     def test_cleanup_failure_does_not_report_committed_sheet_as_failed(self):
         @contextmanager

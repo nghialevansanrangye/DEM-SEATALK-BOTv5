@@ -112,7 +112,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "SAMEORIGIN")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; img-src 'self' blob: data: https://mms.img.susercontent.com; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'",
+            "default-src 'self'; img-src 'self' blob: data: https://mms.img.susercontent.com; media-src 'self' blob:; style-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'",
         )
         if filename:
             self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
@@ -623,7 +623,7 @@ class Handler(BaseHTTPRequestHandler):
         file = self.context.public_dir / name
         if not file.exists():
             return self.fail("Không tìm thấy file giao diện.", 404)
-        content_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        content_type = {".mjs": "application/javascript", ".wasm": "application/wasm"}.get(file.suffix) or mimetypes.guess_type(name)[0] or "application/octet-stream"
         return self.send_bytes(
             file.read_bytes(),
             content_type

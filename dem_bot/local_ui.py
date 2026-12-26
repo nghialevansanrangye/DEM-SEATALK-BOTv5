@@ -41,6 +41,7 @@ API_METHODS = frozenset(
         "mail_threads",
         "save_qc_scan_state",
         "arriving",
+        "handover_draft",
     }
 )
 
@@ -165,7 +166,7 @@ def handler_factory(public_dir, access):
                 length = int(self.headers.get("Content-Length", ""))
                 max_length = (
                     1024 * 1024
-                    if method in {"save_email_recipients", "save_qc_scan_state"}
+                    if method in {"save_email_recipients", "save_qc_scan_state", "handover_draft"}
                     else 16384
                 )
                 if method == "import_wms_session":
@@ -211,8 +212,8 @@ def handler_factory(public_dir, access):
             self.send_header("X-Frame-Options", "SAMEORIGIN")
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'self'; img-src 'self' data:; style-src 'self'; "
-                "script-src 'self'; connect-src 'self'; base-uri 'none'; "
+                "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self'; "
+                "script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; base-uri 'none'; "
                 "form-action 'self'; frame-ancestors 'self'",
             )
             self.end_headers()

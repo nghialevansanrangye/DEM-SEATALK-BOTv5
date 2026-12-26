@@ -203,7 +203,7 @@ class RackTests(unittest.TestCase):
             for record in records:
                 plan = rack.sheet_plan(".", "VNDB", [record], read_cache=cache, all_records=records)
                 self.assertEqual(plan, {record["sku"]: {"qty": 1, "location": LOC}})
-            self.assertEqual(read.call_count, 1)
+            self.assertEqual(read.call_count, 2)  # One grid plus one identity-note read per tab.
 
     def test_sheet_temporary_limit_retries_and_reports_actual_code(self):
         session = Mock()

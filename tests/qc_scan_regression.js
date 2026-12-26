@@ -153,9 +153,9 @@ window.runQcScanRegression = async function () {
   assert(document.querySelector('tr[data-awb="NEWCARRIER456"]').children[5].textContent.includes('1 / 2'), 'Delayed resolution counts the original selected order');
   assert(document.querySelector('tr[data-awb="QUEUEDORDER"]').children[5].textContent.includes('1 / 2'), 'Queued order then SKU preserves scanner order');
   window.qcTestResolve = () => {throw Error('Offline timeout');};
-  await scan('UNRECOGNIZED-CARRIER-123');
+  await scan('WRONG-SKU-123');
+  assert(el('qScanFeedback').textContent.includes('CHƯA ĐỐI CHIẾU ĐƯỢC MÃ'), 'Failed lookup keeps current order selected');
   await scan('12_34');
-  assert(el('qScanFeedback').textContent.includes('CHƯA CHỌN ĐƠN'), 'Failed ambiguous text lookup must not retain old order');
-  assert(document.querySelector('tr[data-awb="QUEUEDORDER"]').children[5].textContent.includes('1 / 2'), 'Following SKU cannot increment old order after failed lookup');
+  assert(document.querySelector('tr[data-awb="QUEUEDORDER"]').children[5].textContent.includes('2 / 2'), 'Following SKU still counts current order after wrong SKU scan');
   return {passed: 24};
 };

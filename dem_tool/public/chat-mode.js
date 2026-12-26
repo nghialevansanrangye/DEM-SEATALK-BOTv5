@@ -291,6 +291,146 @@
     return n;
   }
 
+  async function showHandoverDraft(reply) {
+    const initial = await call('handover_draft', 'load');
+    const summary = reply.querySelector('p');
+    const originalCodes = new Set([...initial.data.codes, ...(initial.data.missing_codes||[])]);
+    summary.textContent = summary.textContent.split('\n').filter(line => {
+      const code = line.split('|')[0].trim();
+      return !originalCodes.has(code) && !/^- WH nhận (dư|thiếu):/.test(line);
+    }).join('\n');
+    const box = document.createElement('div');
+    box.className = 'handover-inline';
+    reply.append(box);
+    let saved = initial.data;
+    let codes = [...saved.codes];
+    let missingCodes = [...(saved.missing_codes||[])];
+    let dirty = false;
+    let pending = false;
+    let pendingAction = '';
+    let entry = '';
+    let missingEntry = '';
+    function draw() {
+      box.replaceChildren();
+      text(box, 'strong', `WH nhận thiếu: ${missingCodes.length} đơn`);
+      for(const code of missingCodes){
+        const row=document.createElement('div');row.className='handover-inline-row';
+        text(row,'span',code);
+        const remove=text(row,'button','Xóa','handover-inline-delete');
+        remove.setAttribute('aria-label','Xóa đơn thiếu '+code);remove.disabled=pending;
+        remove.onclick=()=>{missingCodes=missingCodes.filter(c=>c!==code);dirty=true;draw();};
+        box.append(row);
+      }
+      const missingForm=document.createElement('form');missingForm.className='handover-add-form';
+      const missingInput=document.createElement('input');missingInput.placeholder='Thêm mã đơn thiếu SPXVN…';
+      missingInput.setAttribute('aria-label','Mã đơn thiếu mới');missingInput.maxLength=45;
+      missingInput.value=missingEntry;missingInput.disabled=pending;missingForm.append(missingInput);
+      const missingAdd=text(missingForm,'button','Thêm đơn thiếu','handover-button secondary');
+      missingAdd.type='submit';missingAdd.disabled=pending;
+      missingInput.oninput=()=>{missingInput.setCustomValidity('');missingEntry=missingInput.value;};
+      missingForm.onsubmit=e=>{
+        e.preventDefault();if(pending)return;
+        const code=missingInput.value.trim().toUpperCase();
+        if(!/^SPXVN[A-Z0-9]{1,40}$/.test(code)||(saved.sent_codes&&!saved.sent_codes.includes(code))){
+          missingInput.setCustomValidity('Đơn thiếu phải có trong danh sách SPX bàn giao.');missingInput.reportValidity();return;
+        }
+        if(!missingCodes.includes(code)){missingCodes.push(code);dirty=true;}
+        missingEntry='';draw();
+      };
+      box.append(missingForm);
+      text(box,'p','Xóa đơn thiếu = xác nhận đã nhận; Cập nhật sẽ sửa cả mail và file.','handover-notice');
+      text(box, 'strong', `WH nhận dư: ${codes.length} đơn`);
+      const list = document.createElement('div');
+      for (const code of codes) {
+        const row = document.createElement('div');
+        row.className = 'handover-inline-row';
+        const status = saved.statuses[code];
+        const label = status && typeof status === 'object' ? status.label || status.state :
+          status === 'returned' ? 'Return SOC Returned' : status === 'other' ? 'Khác Return SOC Returned' : 'Sẽ tra trạng thái khi cập nhật';
+        text(row, 'span', `${code} | ${label}`);
+        const remove = text(row, 'button', 'Xóa', 'handover-inline-delete');
+        remove.setAttribute('aria-label', 'Xóa ' + code);
+        remove.disabled = pending;
+        remove.onclick = () => { codes = codes.filter(c => c !== code); dirty = true; draw(); };
+        list.append(row);
+      }
+      box.append(list);
+      const controls = document.createElement('div');
+      controls.className = 'handover-controls';
+      box.append(controls);
+      const form = document.createElement('form');
+      form.className = 'handover-add-form';
+      controls.append(form);
+      const input = document.createElement('input');
+      input.placeholder = 'Thêm mã SPXVN…';
+      input.setAttribute('aria-label', 'Mã đơn dư mới');
+      input.maxLength = 45;
+      input.value = entry;
+      input.disabled = pending;
+      form.append(input);
+      const add = text(form, 'button', 'Thêm mã', 'handover-button secondary');
+      add.type = 'submit';
+      add.disabled = pending;
+      form.onsubmit = event => {
+        event.preventDefault();
+        if (pending) return;
+        const code = input.value.trim().toUpperCase();
+        if (!/^SPXVN[A-Z0-9]{1,40}$/.test(code)) { input.setCustomValidity('Nhập mã SPXVN hợp lệ'); input.reportValidity(); return; }
+        if (!codes.includes(code)) { codes.push(code); dirty = true; }
+        entry = '';
+        draw();
+        box.querySelector('[aria-label="Mã đơn dư mới"]').focus();
+      };
+      input.oninput = () => { input.setCustomValidity(''); entry = input.value; };
+      const actions = document.createElement('div');
+      actions.className = 'handover-actions';
+      controls.append(actions);
+      const undo = text(actions, 'button', 'Hoàn tác chưa lưu', 'handover-button secondary');
+      undo.disabled = pending || !dirty;
+      undo.onclick = () => { codes = [...saved.codes]; missingCodes=[...(saved.missing_codes||[])]; dirty = false; draw(); };
+      const known = code => ['returned', 'other'].includes(typeof saved.statuses[code] === 'object' ? saved.statuses[code]?.state : saved.statuses[code]);
+      const unresolved = new Set([...(saved.unresolved_codes || []), ...codes.filter(code => !known(code))]);
+      const retry = text(actions, 'button', 'Tra lại mã chưa xác minh', 'handover-button secondary');
+      retry.disabled = pending || !unresolved.size;
+      const update = text(actions, 'button', 'Cập nhật', 'handover-button primary');
+      const send = text(actions, 'button', 'Xác nhận gửi bản này', 'handover-button secondary');
+      update.disabled = pending;
+      send.disabled = pending || dirty || saved.requires_update || saved.email_ready === false;
+      for (const [action, button] of [['refresh', retry], ['update', update], ['confirm', send]]) {
+        if (pendingAction === action && pending) {
+          button.classList.add('is-loading');
+          button.setAttribute('aria-busy', 'true');
+        }
+      }
+      const statusLine = text(controls, 'p', pending ? (pendingAction === 'refresh' ? 'Đang tra SPX… Hoàn tất đăng nhập nếu cửa sổ SPX xuất hiện.' : 'Đang xử lý…') :
+        dirty || saved.requires_update ? 'Có thay đổi cần cập nhật trước khi gửi.' : `Đã lưu · ${saved.extra_count} đơn dư trong mail.`, 'handover-notice');
+      statusLine.setAttribute('role', 'status');
+      const details = document.createElement('details');
+      text(details, 'summary', 'Xem nội dung mail');
+      box.append(details);
+      const preview = text(details, 'pre', saved.email_body);
+      preview.style.whiteSpace = 'pre-wrap';
+      async function perform(action) {
+        if (busy || pending) return;
+        pending = true; pendingAction = action; busy = true; draw();
+        try {
+          const result = await call('handover_draft', action, {revision: saved.revision, codes, missing_codes:missingCodes});
+          if (action === 'confirm') { box.replaceChildren(); text(box, 'p', result.message); return; }
+          saved = result.data;
+          if (action !== 'refresh') { codes = [...saved.codes]; missingCodes=[...(saved.missing_codes||[])]; dirty = false; }
+          pending = false; draw();
+          text(box, 'p', result.message);
+        } catch (error) {
+          pending = false; draw(); text(box, 'p', error.message);
+        } finally { pending = false; busy = false; }
+      }
+      update.onclick = () => perform('update');
+      retry.onclick = () => perform('refresh');
+      send.onclick = () => perform('confirm');
+    }
+    draw();
+  }
+
   async function submitCommand(value) {
     const trimmed = String(value || '').trim();
     if (!trimmed || busy) return;
@@ -304,6 +444,7 @@
     try {
       const result = await call('execute', trimmed);
       reply.querySelector('p').textContent = typeof result === 'string' ? result : result.message || 'Đã xử lý.';
+      if (result.command === 'handover.compare' && result.ok) await showHandoverDraft(reply);
       if (result.data?.rows?.length) {
         const box = document.createElement('div');
         box.className = 'chat-result';
@@ -498,6 +639,16 @@
     } catch (error) {
       message('bot', error.message);
     }
+  };
+
+  const reopenDraft = text(panel.querySelector('header'), 'button', 'Mở bản nháp SPX', 'btn outline');
+  reopenDraft.onclick = async () => {
+    if (busy) return;
+    busy = true;
+    const reply = message('bot', 'Bản đối soát SPX đang chờ gửi');
+    try { await showHandoverDraft(reply); }
+    catch (error) { reply.querySelector('p').textContent = error.message; }
+    finally { busy = false; }
   };
 
   const mode = document.getElementById('demMode');

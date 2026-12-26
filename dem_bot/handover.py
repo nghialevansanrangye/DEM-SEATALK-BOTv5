@@ -352,6 +352,9 @@ def run(data_dir, day=None, owner=None):
     report = folder / ("DOI-SOAT-SPX-" + day.isoformat() + ".xlsx")
     report.write_bytes(content)
     result = {
+        "revision": uuid.uuid4().hex,
+        "draft_source": {"sent_codes": list(sent), "received_codes": list(received),
+                         "spx_statuses": statuses},
         "date": day.isoformat(),
         "sent_count": len(sent),
         "received_count": len(received),
@@ -370,15 +373,16 @@ def run(data_dir, day=None, owner=None):
             "unknown": comparison["unknown"],
             "excluded_returned_extra": excluded,
             "spx_unknown_extra": spx_unknown,
-            "email_ready": not comparison["unknown"] and not spx_unknown,
+            "email_ready": True,
         }
     )
     body = handover_wms.email_body(
-        day, len(sent), len(received), result["missing"], result["extra"]
+        day, len(sent), len(received), result["missing"], result["extra"],
+        unknown=sorted(set(comparison['unknown']) | set(spx_unknown))
     )
     result["email_body"] = body
     (folder / "email-body.txt").write_text(body, encoding="utf-8")
-    if not result["email_ready"]:
+    if result['unknown'] or result['spx_unknown_extra']:
         (folder / "WMS-CAN-KIEM-TRA.txt").write_text(
             "Chưa xác định được Arriving; nội dung mail mới là bản tạm:\n"
             + "\n".join(result["unknown"]),
@@ -416,7 +420,7 @@ def run(data_dir, day=None, owner=None):
             if spx_unknown
             else ""
         )
-        + "Có thể chạy đối soát SPX lại để tạo phiếu mới; xác nhận sẽ gửi bản mới nhất.\n"
+        + "Có thể chỉnh bảng đơn dư trong bản nháp rồi bấm Cập nhật trước khi gửi.\n"
         + ("Chưa gửi mail. Gõ: xác nhận gửi mail SPX"
            if len({s.get("thread_id") for s in sources}) == 1
            else "Chưa gửi mail: báo cáo gộp nhiều luồng, cần chọn luồng phản hồi trước khi gửi.")
