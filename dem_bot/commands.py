@@ -243,7 +243,7 @@ def default_registry():
                 "Chạy QC, Judging và Receiving theo bản xem trước đã khai báo.",
                 ("qc chạy RIB00123 RIB00122",),
                 (
-                    r"qc (?:chay|run) (?P<good_basket>rib[a-z0-9_-]+|-) (?P<dame_basket>rib[a-z0-9_-]+|-)(?: backup (?P<backup_basket>rib[a-z0-9_-]+))?(?: turbo (?P<workers>[135]))?",
+                    r"qc (?:chay|run) (?P<good_basket>rib[a-z0-9_-]+|-) (?P<dame_basket>rib[a-z0-9_-]+|-)(?: backup (?P<backup_basket>rib[a-z0-9_-]+))?(?: turbo (?P<workers>[135]))?(?: orders (?P<order_ids>[a-z0-9_-]+(?:,[a-z0-9_-]+)*))?",
                 ),
             ),
             CommandSpec(

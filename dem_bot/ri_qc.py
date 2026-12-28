@@ -745,13 +745,9 @@ class Flow:
                     order["progress"] = next_status
                     order.pop("error", None)
                 self.save()
-            if retry and retryable_receiving and retry_round < 3:
+            if retry and retryable_receiving:
                 receive_failed = set(retryable_receiving)
                 stages.append(("receiving_retry", "Receiving · đang chờ thử lại", "Đã Receiving"))
-            elif retry and retryable_receiving:
-                for awb in retryable_receiving:
-                    errors[awb] += ' Đã hết 3 lượt thử Receiving; kiểm tra WMS rồi bấm chạy tiếp.'
-                    d['orders'][awb]['error'] = errors[awb]
         d["state"] = "paused" if errors else "done"
         self.save()
         if errors:
@@ -1269,11 +1265,11 @@ class Flow:
                     with self.cx:
                         self.cx.execute(
                             "DELETE FROM ri_qc_receipts WHERE site=? AND step=? AND response IS NULL",
-                            (d["site"], key),
+                            (self.draft["site"], key),
                         )
                         self.cx.execute(
                             "DELETE FROM ri_qc_errors WHERE site=? AND step=?",
-                            (d["site"], key),
+                            (self.draft["site"], key),
                         )
                     _, saved = _receive_into(backup_basket)
                 if saved.get("is_item_all_received") is not True:
@@ -1415,6 +1411,13 @@ def execute_run(db, owner, actor, request):
             if raw is None:
                 fail("Gửi qc xem VNDL/VNDB <mã vận đơn> trước.")
             draft = json.loads(raw)
+            if request.args.get("order_ids"):
+                selected = request.args["order_ids"].upper().split(",")
+                if len(selected) != len(set(selected)) or len(selected) > 20 or any(
+                    awb not in draft["orders"] or draft["orders"][awb].get("done") for awb in selected
+                ):
+                    fail("Danh sách đơn chạy đã thay đổi; tải lại trước khi chạy.")
+                draft["orders"] = {awb: draft["orders"][awb] for awb in selected}
             # Browser drafts opt into persisted physical inspection. Existing
             # SeaTalk/CLI declarations retain their explicit-command workflow.
             if "scan_state" in draft:

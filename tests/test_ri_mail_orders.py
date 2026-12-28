@@ -54,6 +54,7 @@ class MailOrdersTests(unittest.TestCase):
                 ["SPXVN3", "Y", "12/17/2026"],
                 ["SPXVN4", "", "12/18/2026"],
                 ["SPXVN5", "Y", "46374.5"]]
+        rows = [rows[0] + ["Inbound Type"]] + [row + ["Failed Delivery"] for row in rows[1:]]
         self.assertEqual(self.select(rows), ["SPXVN1", "SPXVN5"])
         rows[0].append("Return 3PL")
         for row in rows[1:]:
@@ -70,18 +71,32 @@ class MailOrdersTests(unittest.TestCase):
                 ["SPXVN5", "Y", "12/18/2026", "Giao Hàng Nhanh"],
                 ["SPXVN6", "Y", "12/18/2026", ""],
                 ["SPXVN1", "N", "12/18/2026", "spx express"]]
+        rows = [headers + ["Inbound Type"]] + [row + ["Failed Delivery"] for row in rows[1:]]
         self.assertEqual(self.select(rows, "spx"), ["SPXVN1"])
         self.assertEqual(self.select(rows), ["SPXVN5", "SPXVN6"])
-        without_carrier = [row[:3] for row in rows]
+        without_carrier = [row[:3] + row[4:] for row in rows]
         self.assertEqual(self.select(without_carrier), ["SPXVN5", "SPXVN6"])
         with self.assertRaisesRegex(RiFilterError, "Return 3PL"):
             self.select(without_carrier, "spx")
         with self.assertRaisesRegex(RiFilterError, "Return 3PL"):
-            self.select([headers + ["Return 3PL"], *rows[1:]], "spx")
+            self.select([rows[0] + ["Return 3PL"], *rows[1:]], "spx")
 
     def test_missing_columns_fail_before_write(self):
         with self.assertRaises(RiFilterError):
             self.select([["LM Tracking Number"], ["SPXVN1"]])
+
+    def test_failed_delivery_required_for_both_routes(self):
+        headers = ["LM Tracking Number", "Cancel After Checking", "Arrived Time", "Return 3PL", "Inbound Type"]
+        for route, flag in (("wh", "Y"), ("spx", "N")):
+            rows = [headers,
+                    ["SPXVN1", flag, "12/18/2026", "SPX Express", " Failed   Delivery "],
+                    ["SPXVN2", flag, "12/18/2026", "SPX Express", "Return"],
+                    ["SPXVN3", flag, "12/18/2026", "SPX Express", ""]]
+            self.assertEqual(self.select(rows, route), ["SPXVN1"])
+            with self.assertRaisesRegex(RiFilterError, "Inbound Type"):
+                self.select([row[:4] for row in rows], route)
+            with self.assertRaisesRegex(RiFilterError, "Inbound Type"):
+                self.select([headers + ["Inbound Type"], *rows[1:]], route)
 
     def test_append_existing_code_and_only_target_column(self):
         for site, column in (("VNDB", "F"), ("VNDL", "J")):
@@ -222,6 +237,8 @@ class MailOrdersTests(unittest.TestCase):
                 "date_1904": False,
             }
             appended = []
+            book["rows"] = [book["rows"][0] + ["Inbound Type"]] + [
+                row + ["Failed Delivery"] for row in book["rows"][1:]]
 
             def fake_append(session, workbook, target_route, warehouse, orders):
                 appended.append((target_route, warehouse, orders))

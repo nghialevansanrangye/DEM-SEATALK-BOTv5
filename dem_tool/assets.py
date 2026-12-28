@@ -15,6 +15,8 @@ PUBLIC_ASSETS = frozenset(
         "sources.css",
         "ledger-layout.css",
         "workspace.css",
+        "workspace-design.css",
+        "workspace-design.js",
         "schema.json",
         "rules.js",
         "monthly-ledger-ui.js",

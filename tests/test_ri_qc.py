@@ -1028,9 +1028,8 @@ class QcTests(unittest.TestCase):
 
         self.api.ri_qc_request = reject
         with patch.object(threading.Event, "wait", side_effect=lambda timeout: len(attempts) >= 4):
-            with self.assertRaises(CommandError):
-                self.command("qc chạy RIB1 RIB2")
-        self.assertEqual(len(attempts), 4)  # Initial attempt plus three bounded retries.
+            self.command("qc chạy RIB1 RIB2")
+        self.assertEqual(len(attempts), 4)  # Stop interrupts retries without replaying completed steps.
         saved = len(self.api.saved)
         judged = len(self.api.judged)
         self.api.ri_qc_request = original
@@ -1239,23 +1238,45 @@ class QcTests(unittest.TestCase):
         self.assertTrue(self.command("qc chạy RIBGOOD RIBDAME")["ok"])
         self.assertEqual(len(self.api.received), 2)
 
-    def test_receiving_stops_after_three_retries_and_can_resume(self):
+    def test_receiving_retries_beyond_three_until_done(self):
         self.prepare()
         original = ri_qc.Flow.run_order
         attempts = []
         def rejected(flow, api, baskets, awb, order, stage=None):
             if stage == 'receiving':
                 attempts.append(awb)
-                raise ri_qc.WmsRejected('receiving', 'get_working_list', 123)
+                if len(attempts) <= 5:
+                    raise ri_qc.WmsRejected('receiving', 'get_working_list', 123)
             return original(flow, api, baskets, awb, order, stage=stage)
         with patch.object(ri_qc.Flow, 'run_order', rejected), patch.object(threading.Event, 'wait', return_value=False):
-            with self.assertRaises(CommandError):
-                self.command('qc chạy RIBGOOD RIBDAME')
-        self.assertEqual(len(attempts), 4)
+            self.assertTrue(self.command('qc chạy RIBGOOD RIBDAME')['ok'])
+        self.assertEqual(len(attempts), 6)
         self.assertEqual(len(self.api.saved), 2)
         self.assertTrue(self.command('qc chạy RIBGOOD RIBDAME')['ok'])
         self.assertEqual(len(self.api.saved), 2)
         self.assertEqual(len(self.api.received), 2)
+
+    def test_selected_batch_preserves_unselected_order(self):
+        self.prepare()
+        with closing(sqlite3.connect(self.db)) as cx, cx:
+            draft = json.loads(cx.execute("SELECT data FROM ri_qc_drafts").fetchone()[0])
+            other = copy.deepcopy(draft["orders"]["SPXVN1"])
+            other["asn"] = "RIVNDL2"
+            other["task"] = "QCVNDL2"
+            other["entries"] = []
+            draft["orders"]["SPXVN2"] = other
+            cx.execute("UPDATE ri_qc_drafts SET data=?", (json.dumps(draft),))
+        self.assertTrue(self.command("qc chạy RIBGOOD RIBDAME orders SPXVN1")["ok"])
+        draft = self.command("qc danh sách")["data"]["qc_draft"]
+        self.assertTrue(draft["orders"]["SPXVN1"]["done"])
+        self.assertEqual(draft["orders"]["SPXVN2"], other)
+        self.assertEqual(draft["state"], "draft")
+
+    def test_selected_batch_rejects_missing_order_before_writes(self):
+        self.prepare()
+        with self.assertRaises(CommandError):
+            self.command("qc chạy RIBGOOD RIBDAME orders MISSING")
+        self.assertEqual(self.api.saved, [])
 
     def test_read_failure_retry_is_bounded(self):
         self.prepare()
@@ -1379,40 +1400,40 @@ class QcTests(unittest.TestCase):
 
     def test_backup_basket_command_parse_and_fallback_on_260019(self):
         req = default_registry().parse("qc chạy RIBGOOD RIBDAME backup RIBBACKUP turbo 5")
-        self.assertEqual(req.args["good_basket"], "RIBGOOD")
-        self.assertEqual(req.args["dame_basket"], "RIBDAME")
-        self.assertEqual(req.args["backup_basket"], "RIBBACKUP")
+        self.assertEqual(req.args["good_basket"].upper(), "RIBGOOD")
+        self.assertEqual(req.args["dame_basket"].upper(), "RIBDAME")
+        self.assertEqual(req.args["backup_basket"].upper(), "RIBBACKUP")
         self.assertEqual(req.args["workers"], "5")
 
-        self.command("qc xem VNDL SPXVN1")
-        self.command("qc good SPXVN1 12_34 2")
-        original = self.api.handle
+        self.prepare()
+        original = self.api.ri_qc_request
 
-        def reject_primary(area, action, p, b):
-            if action == "save_received_item" and (b or {}).get("device_id") == "RIBGOOD":
+        def reject_primary(area, action, **kwargs):
+            if action == "save_received_item" and (kwargs.get("body") or {}).get("device_id") == "RIBGOOD":
                 return {"retcode": -260019, "message": "basket full"}
-            return original(area, action, p, b)
+            return original(area, action, **kwargs)
 
-        self.api.handle = reject_primary
+        self.api.ri_qc_request = reject_primary
         result = self.command("qc chạy RIBGOOD RIBDAME backup RIBBACKUP")
         self.assertTrue(result["ok"])
         self.assertTrue(any(r.get("device_id") == "RIBBACKUP" for r in self.api.received))
 
     def test_260019_error_message_is_clear_when_no_backup(self):
-        self.command("qc xem VNDL SPXVN1")
-        self.command("qc good SPXVN1 12_34 2")
-        original = self.api.handle
+        self.prepare()
+        original = self.api.ri_qc_request
 
-        def reject(area, action, p, b):
+        def reject(area, action, **kwargs):
             if action == "save_received_item":
                 return {"retcode": -260019, "message": "basket full"}
-            return original(area, action, p, b)
+            return original(area, action, **kwargs)
 
-        self.api.handle = reject
-        with self.assertRaises(CommandError) as ctx:
+        self.api.ri_qc_request = reject
+        with patch.object(threading.Event, "wait", return_value=True):
             self.command("qc chạy RIBGOOD RIBDAME")
-        self.assertIn("-260019", str(ctx.exception))
-        self.assertIn("rổ có thể đã đầy/đóng", str(ctx.exception))
+        draft = self.command("qc danh sách")["data"]["qc_draft"]
+        error = draft["orders"]["SPXVN1"]["error"]
+        self.assertIn("-260019", error)
+        self.assertIn("rổ có thể đã đầy/đóng", error)
 
 
 if __name__ == "__main__":

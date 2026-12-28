@@ -35,6 +35,9 @@ def _extract_orders(content, routes, day):
             if any(headers.count(name) != 1 for name in required):
                 raise RiFilterError("RI thiếu hoặc trùng cột LM Tracking Number, Cancel After Checking hoặc Arrived Time.")
             tracking, cancel, arrival = (headers.index(name) for name in required)
+            if headers.count("inbound type") != 1:
+                raise RiFilterError("Xuất đơn WH/SPX cần đúng một cột Inbound Type; chưa ghi Sheet.")
+            inbound_type = headers.index("inbound type")
             carrier = None
             if "spx" in routes:
                 if headers.count("return 3pl") != 1:
@@ -42,6 +45,8 @@ def _extract_orders(content, routes, day):
                 carrier = headers.index("return 3pl")
             for row in rows[1:]:
                 row = row + [""] * max(0, len(headers) - len(row))
+                if " ".join(str(row[inbound_type]).split()).casefold() != "failed delivery":
+                    continue
                 matched_route = expected.get(str(row[cancel]).strip().upper())
                 if matched_route is None:
                     continue
