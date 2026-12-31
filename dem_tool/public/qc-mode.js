@@ -3,7 +3,7 @@
   root.innerHTML=`<div class="ribbon"><form class="scan-row" id="qScan"><label>Vận đơn</label><input id="qCode" placeholder="Quét vận đơn / ASN hoặc SKU rồi Enter" autocomplete="off"><button class="btn primary">Quét mã</button></form><select id="qSite"><option>VNDL</option><option>VNDB</option></select><input id="qGood" placeholder="Rổ Good RIB…"><input id="qDame" placeholder="Rổ Dame RIB…"><input id="qBackup" placeholder="Rổ phụ RIB…" title="Rổ phụ dự phòng khi rổ chính báo lỗi đầy/đóng"><button id="qRun" class="btn primary">Run QC</button><button id="qStop" class="btn outline" disabled>Dừng chạy</button><button id="qClear" class="btn outline" title="Xóa tất cả đơn đã chạy và chưa chạy khỏi bảng">Xóa tất cả</button></div>
   <div class="inventory-summary"><strong id="qCount">0 đơn</strong><span>QC → Judging → Receiving</span><span id="qStatus" role="status">Good mặc định · Click dòng để sửa</span></div>
   <div class="review-table-toolbar"><h2>Danh sách QC</h2><input id="qSearch" placeholder="Tìm vận đơn / SKU"></div><div class="qTable"><table><thead><tr><th>STT</th><th>Vận đơn</th><th>SKU</th><th>Sản phẩm</th><th>SL WMS</th><th>Đã kiểm</th><th>Good / Dame</th><th>Trạng thái</th><th aria-label="Xóa đơn"></th></tr></thead><tbody id="qRows"></tbody></table><div class="qEmpty">Quét vận đơn để bắt đầu · Good mặc định · Chọn dòng để sửa Good / Dame</div></div>
-  <div class="ribbon"><span>Sau khi đóng rổ Dame:</span><select id="qPeriod"><option>7 ngày</option><option selected>30 ngày</option><option>3 tháng</option></select><button id="qSheet" class="btn outline">Cập nhật Sheet</button><button id="qRack" class="btn primary">Rack Dame</button></div>
+  <div class="ribbon" hidden><span>Sau khi đóng rổ Dame:</span><select id="qPeriod"><option>7 ngày</option><option selected>30 ngày</option><option>3 tháng</option></select><button id="qSheet" class="btn outline">Cập nhật Sheet</button><button id="qRack" class="btn primary">Rack Dame</button></div>
   <dialog id="qDialog"><form id="qEdit"><div class="editor-head"><h2>Sửa SKU QC</h2><button id="qClose" type="button" class="icon-button">×</button></div><p id="qItem"></p><div id="qImages" aria-label="Ảnh sản phẩm"></div><div class="qFields"><label>Good<input id="qGoodQty" type="number" min="0" step="1"></label><label>Dame<input id="qDameQty" type="number" min="0" step="1"></label></div><div id="qDamage"><div class="qFields"><label>Lỗi<select id="qCause"><option value="wh">WH</option><option value="3pl">3PL</option></select></label><label>Mức hư hỏng<select id="qDegree"><option value="10">1 - Minor (1%-10%)</option><option value="20">2 - Minor (11%-20%)</option><option value="30">3 - Moderate (21%-30%)</option><option value="40">4 - Moderate (31%-40%)</option><option value="50">5 - Major (41%-50%)</option><option value="60">6 - Major (51%-60%)</option><option value="70">7 - Severe (61%-70%)</option><option value="80">8 - Severe (71%-80%)</option><option value="90">9 - Critical (81%-90%)</option><option value="100">10 - Critical (91%-100%)</option></select></label></div><label>Remark QC<input id="qNote" maxlength="150"></label><label>Remark Judging<input id="qJudge" maxlength="150"></label></div><p id="qError" role="status"></p><div class="qActions"><button class="btn primary">Lưu</button></div></form></dialog><div id="qContext" role="menu" hidden><button type="button" id="qCopy" role="menuitem">Copy mã đơn</button><button type="button" id="qCopySku" role="menuitem">Copy SKU</button></div>`;
   document.querySelector('.main').append(root);
   const speed=document.createElement('select');speed.id='qSpeed';speed.setAttribute('aria-label','Số đơn QC đồng thời');
@@ -14,6 +14,19 @@
   selectedLabel.setAttribute('role','status');root.querySelector('.inventory-summary').append(selectedLabel);
   root.querySelector('.inventory-summary span').textContent='Arriving nếu cần → QC → Judging → Receiving';
   const el=id=>root.querySelector('#'+id); let draft=null,busy=false,current=null;
+  const judgeSelect=document.createElement('select');judgeSelect.id='qJudge';
+  for(const label of ['','WH ĐÓNG SAI SOP','WH ĐÓNG ĐÚNG SOP']){
+    const option=document.createElement('option');option.value=label;option.textContent=label||'Chọn kết quả SOP';judgeSelect.append(option);
+  }
+  el('qJudge').replaceWith(judgeSelect);
+  el('qNote').autocomplete='off';
+  const syncButton=document.createElement('button');syncButton.id='qSyncWms';syncButton.type='button';syncButton.className='btn outline';syncButton.textContent='Đồng bộ WMS';
+  el('qDialog').querySelector('.qActions').prepend(syncButton);
+  syncButton.onclick=()=>{if(!current||orderRunning(current.awb))return;const {awb,sku}=current;act(async()=>{
+    await command(`qc xem ${draft.site} ${awb}`);
+    el('qError').textContent='Đã đối chiếu WMS. SKU đã Remove hoàn toàn và chưa qua bước sau có thể sửa rồi Lưu.';
+    return 'Đã đồng bộ WMS · '+awb;
+  });};
   const checked=new Map();let scanOrder=null,selectionBlocked=false;
   let restoredDraft=null;
   const scanStore = new window.QcScanState({
@@ -162,6 +175,12 @@
   let copyTarget=null;
   function closeMenu(){el('qContext').hidden=true;}
   function addEnoughButton(row,awb,sku,info){
+    const dates=document.createElement('div');dates.className='qSkuDates';
+    const dateText=value=>{if(!value)return 'Chưa có';const date=new Date(value*1000);return Number.isNaN(date.getTime())?'Không hợp lệ':date.toLocaleDateString('en-GB',{timeZone:'Asia/Ho_Chi_Minh'});};
+    const start=info.production_date,end=info.expiration_date;
+    const lifecycle=Number.isInteger(info.lifecycle)&&info.lifecycle>=0?info.lifecycle+' ngày':'Chưa có';
+    for(const label of ['NSX: '+dateText(start),'HSD: '+dateText(end),'Lifecycle QC: '+lifecycle]){const line=document.createElement('div');line.textContent=label;dates.append(line);}
+    row.cells[3].append(dates);
     if(checkedQty(awb,sku)===info.qty)return;
     const button=document.createElement('button');
     button.type='button';button.className='btn qEnough';button.textContent='Đủ';
@@ -224,6 +243,13 @@
     // Recognized full tracking/ASN shapes go straight to order lookup. Other
     // carriers remain supported by the fallback below; this is not an allowlist.
     const explicitOrder=/^(SPXVN[0-9]+[A-Z]|RI(VNDL|VNDB)[0-9]+)$/.test(code);
+    const activeComplete=candidates.length>0&&candidates.every(([sku,info])=>checkedQty(scanOrder,sku)===info.qty);
+    // Manual Save/Enough and barcode scans must use the same order boundary.
+    // Keep recognized SKU scans on the old order so excess scans stay blocked.
+    if(activeComplete&&!knownOrder&&!matches.length&&!/^\d+_\d+$/.test(code)&&
+       /^[A-Z0-9][A-Z0-9_-]{0,79}$/.test(code)){
+      act(()=>lookupScannedOrder(code,scanOrder));return;
+    }
     // Unknown aliases are resolved only against the selected order's QC task.
     // A cache hit stays local; no catalog or other-order lookup is performed.
     if(!knownOrder&&!explicitOrder&&!matches.length&&active&&!orderRunning(scanOrder)&&
@@ -245,6 +271,10 @@
         }
         if(resolved.status==='ambiguous'){
           showScanFeedback(false,'MÃ KHỚP NHIỀU SKU · Quét đầy đủ SKU để xác định đúng sản phẩm.');
+          return el('qStatus').textContent;
+        }
+        if(resolved.status==='unavailable'){
+          showScanFeedback(false,resolved.message||'Chưa xác minh được UPC. Quét mã SKU trong đơn Return để tiếp tục.');
           return el('qStatus').textContent;
         }
         if(resolved.status!=='unmatched')throw new Error('WMS chưa xác nhận kết quả đối chiếu mã.');
@@ -270,7 +300,7 @@
       el('qStatus').style.color='#217346';el('qStatus').textContent='Đúng SKU · '+awb+' · '+(qty+1)+'/'+expected+(complete?' · Đã kiểm đủ đơn, có thể QC.':' · Tiếp tục quét sản phẩm.');
       saveScanState();render();focusScanner();return;
     }
-    if(knownOrder&&orderRunning(knownOrder)){showScanFeedback(false,'Đơn đang chạy · Quét vận đơn mới để chuẩn bị lượt sau.');return;}if(knownOrder){revealRow(knownOrder);scanOrder=knownOrder;saveScanState();current={awb:knownOrder};showScanFeedback(false,'TRÙNG VẬN ĐƠN · '+code+' · Đã chọn đơn '+knownOrder+' để quét SKU.');if((orders[knownOrder].barcode_version||0)<4&&!orders[knownOrder].done)act(async()=>{await command(`qc xem ${el('qSite').value} ${knownOrder}`);return 'Đã cập nhật mã vạch · '+knownOrder+' · Tiếp tục quét SKU.';});return;}
+    if(knownOrder&&orderRunning(knownOrder)){showScanFeedback(false,'Đơn đang chạy · Quét vận đơn mới để chuẩn bị lượt sau.');return;}if(knownOrder){revealRow(knownOrder);scanOrder=knownOrder;saveScanState();current={awb:knownOrder};showScanFeedback(false,'TRÙNG VẬN ĐƠN · '+code+' · Đã chọn đơn '+knownOrder+' để quét SKU.');if(((orders[knownOrder].barcode_version||0)<4||Object.values(orders[knownOrder].skus||{}).some(i=>!i.production_date||!i.expiration_date))&&!orders[knownOrder].done)act(async()=>{await command(`qc xem ${el('qSite').value} ${knownOrder}`);return 'Đã cập nhật mã vạch · '+knownOrder+' · Tiếp tục quét SKU.';});return;}
     if(!/^[A-Z0-9][A-Z0-9_-]{0,79}$/.test(code)){if(!orders[scanOrder]){scanOrder=null;saveScanState();}showScanFeedback(false,'MÃ KHÔNG HỢP LỆ · '+code+(orders[scanOrder]?' · Quét lại đúng SKU/UPC của đơn '+scanOrder+'.':''));render();return;}
     act(()=>lookupScannedOrder(code));
   };

@@ -8,6 +8,7 @@ from contextlib import closing, nullcontext, ExitStack
 from concurrent.futures import ThreadPoolExecutor
 from collections import deque
 from contextvars import ContextVar
+from datetime import datetime, timedelta, timezone
 import json
 import re
 import sqlite3
@@ -16,6 +17,7 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any, NoReturn
+from urllib.error import HTTPError
 
 from . import wms_sessions, performance, qc_repository
 from .commands import CommandError
@@ -42,14 +44,25 @@ def fail(message: str) -> NoReturn:
 
 
 class WmsRejected(CommandError):
-    def __init__(self, area, action, retcode):
+    def __init__(self, area, action, retcode, message=''):
         self.retcode = retcode
+        self.wms_message = ' '.join(str(message or '').split())[:600]
+        text = re.sub(r'[_\s]+', ' ', str(message).lower())
+        self.date_error = area == 'riqc' and action == 'save_qc_batch' and retcode == -200001 and (
+            'grpc error: invalid parameter' in text or
+            'lifecycle is not equal to expiration date - production date' in text or
+            any(field in text for field in ('production date', 'expiration date', 'lifecycle'))
+            and any(reason in text for reason in ('required', 'must not be empty', 'cannot be empty', 'invalid'))
+        )
         detail = (
             " (rổ có thể đã đầy/đóng, sai loại hàng hoặc item không nhận được vào rổ này)"
             if area == "receiving" and action == "save_received_item" and retcode == -260019
             else ""
         )
-        super().__init__("qc_wms_rejected", f"WMS trả mã lỗi {retcode} tại {area}/{action}.{detail}")
+        description = f"WMS trả mã lỗi {retcode} tại {area}/{action}.{detail}"
+        if self.wms_message:
+            description += ' ' + self.wms_message
+        super().__init__("qc_wms_rejected", description)
 
 
 def integer(value, label, minimum=0):
@@ -102,6 +115,38 @@ def sku_barcodes(*records):
         ):
             add(record.get(field))
     return codes
+
+
+def outbound_barcode_matches(api, awb, code, order, site):
+    """Read outbound aliases only after verifying the exact tracking number."""
+    now = int(time.time())
+    data = call(api, "salesorder", "search_order", body={
+        "second_search_key": awb + ",", "beg_ctime": now - 365 * 86400,
+        "end_ctime": now, "pageno": 1, "count": 20, "is_get_total": 0,
+    })
+    items = data.get("list")
+    if not isinstance(items, list) or any(not isinstance(i, dict) for i in items):
+        fail("Danh sách outbound không hợp lệ.")
+    if integer(data.get("total"), "total") != len(items):
+        fail("Kết quả outbound chưa đầy đủ; chưa đối chiếu UPC.")
+    exact = [i for i in items if i.get("lm_tracking_number") == awb]
+    if not exact:
+        return []
+    ids = {i.get("order_number") for i in exact}
+    if len(ids) != 1:
+        fail("Vận đơn khớp nhiều outbound; chưa tự đối chiếu UPC.")
+    ob = next(iter(ids))
+    if not isinstance(ob, str) or not re.fullmatch(r"OB" + site + r"\d+", ob):
+        fail("Outbound không khớp kho đang QC.")
+    data = call(api, "salesorder", "search_sku_list", params={"order_number": ob})
+    items = data.get("list")
+    if (not isinstance(items, list) or any(not isinstance(i, dict) for i in items)
+            or integer(data.get("total"), "total") != len(items)):
+        fail("Danh sách SKU outbound chưa đầy đủ.")
+    candidates = {i.get("sku_id") for i in items if code in sku_barcodes(i)}
+    if candidates - set(order["skus"]):
+        fail("UPC thuộc SKU ngoài đơn QC; chưa cộng số lượng.")
+    return sorted(candidates)
 
 
 def resolved_barcodes(api, sku, *records):
@@ -182,7 +227,7 @@ def preview_sku_details(api, task, skus):
 
 
 def qc_dates(info):
-    """Keep WMS timestamps unchanged; its zero/absent date means null on save.
+    """Keep WMS timestamps unchanged, including explicit zero values.
 
     Never convert timezone, infer shelf life, or manufacture a missing date.
     Defaults also keep pre-upgrade drafts (which only allowed empty dates) usable.
@@ -192,33 +237,67 @@ def qc_dates(info):
         value = info.get(field)
         if value is not None:
             integer(value, field)
-        dates[field] = None if value in (None, 0) else value
+        dates[field] = value
     return dates
 
 
-def qc_date_payload(info):
-    """Use the supplied timestamps and an exact whole-day shelf life."""
+def qc_date_payload(info, *, correct=False):
+    """Submit WMS values first; normalize dates only after a rejected QC."""
     dates = qc_dates(info)
+    lifecycle = integer(info.get('lifecycle', 0), 'lifecycle')
+    if not correct:
+        return dict(dates, lifecycle=lifecycle)
+    # WMS uses numeric zero for unset dates. Support older drafts with null/missing
+    # fields at this boundary, then apply every fallback rule to numeric values.
+    dates = {field: 0 if value is None else value for field, value in dates.items()}
     start, end = dates['production_date'], dates['expiration_date']
-    if start is None and end is None:
-        return dict(dates, lifecycle=0)
-    if start is None or end is None:
-        fail('SKU thiếu NSX hoặc HSD; cần đủ hai ngày trước khi QC.')
+    if start == 0 and end == 0:
+        if lifecycle == 0:
+            return dict(production_date=None, expiration_date=None, lifecycle=None)
+        today = datetime.now(timezone(timedelta(hours=7))).replace(
+            hour=0, minute=0, second=0, microsecond=0)
+        start = int(today.timestamp())
+        return dict(production_date=start, expiration_date=start + lifecycle * 86400,
+                    lifecycle=lifecycle)
+    if start > 0 and lifecycle > 0:
+        return dict(dates, expiration_date=start + lifecycle * 86400,
+                    lifecycle=lifecycle)
+    if start == 0 and end > 0 and lifecycle > 0:
+        start = end - lifecycle * 86400
+        if start <= 0:
+            fail('Không tính được NSX hợp lệ từ HSD và Lifecycle.')
+        return dict(dates, production_date=start, lifecycle=lifecycle)
+    if start == 0 or end == 0:
+        fail('NSX hoặc HSD bằng 0 và Lifecycle bằng 0; chưa đủ dữ liệu tính ngày QC.')
     days, remainder = divmod(end - start, 86400)
     if days <= 0 or remainder:
         fail('NSX/HSD không hợp lệ: HSD phải sau NSX và chênh lệch nguyên ngày.')
-    return dict(dates, lifecycle=days)
+    return dict(dates, lifecycle=lifecycle or days)
 
 
 def call(api, area, action, *, params=None, body=None):
     try:
         result = api.ri_qc_request(area, action, params=params, body=body)
-    except Exception:
+    except Exception as error:
+        if area == "salesorder":
+            if isinstance(error, HTTPError):
+                fail(f"Tra outbound bị WMS từ chối HTTP {error.code}; chưa xác minh được UPC.")
+            if isinstance(error, TimeoutError):
+                fail("Tra outbound quá thời gian; chưa xác minh được UPC. Thử quét lại.")
+            safe_messages = {
+                "Không kết nối được API WMS. Kiểm tra mạng.",
+                "API WMS không trả JSON hợp lệ.",
+                "Chưa kết nối đúng kho WMS.",
+                "API RI không được hỗ trợ.",
+                "Phiên tra đơn chỉ được đọc thông tin QC.",
+            }
+            if isinstance(error, ValueError) and str(error) in safe_messages:
+                fail("Tra outbound: " + str(error))
         if body is None and action.startswith(("get_", "search_", "check_", "scan_")):
             raise WmsReadInterrupted(area, action) from None
         fail("Không nhận được phản hồi WMS tại " + area + "/" + action + ".")
     if isinstance(result, dict) and type(result.get("retcode")) is int and result["retcode"] != 0:
-        raise WmsRejected(area, action, result["retcode"])
+        raise WmsRejected(area, action, result["retcode"], result.get('message', ''))
     if (
         not isinstance(result, dict)
         or type(result.get("retcode")) is not int
@@ -401,9 +480,8 @@ class Flow:
             for sku, info in order["skus"].items()
             if code == sku or code in info.get("barcodes", [])
         ]
-        if order.get('needs_arrival') and not matches:
-            return {'status': 'unmatched', 'awb': awb, 'code': code}
-        if not matches:
+        has_candidates = False
+        if not matches and not order.get('needs_arrival'):
             # Reuse the saved task. Only fall back after an empty/unresolved
             # lookup, never after ambiguity, a conflicting SKU or transport error.
             for action in ("scan_sku_id", "get_qc_sku_info"):
@@ -421,6 +499,14 @@ class Flow:
                 matches, has_candidates = barcode_candidates(data, order)
                 if has_candidates:
                     break
+        if not matches and not has_candidates:
+            try:
+                matches = outbound_barcode_matches(api, awb, code, order, self.draft["site"])
+            except CommandError:
+                # Outbound is optional evidence, never a prerequisite for Return QC.
+                # Do not cache the code or change the Return draft on lookup failure.
+                return {"status": "unavailable", "awb": awb, "code": code,
+                        "message": "Return chưa xác minh được UPC; nguồn Outbound bổ sung không khả dụng. Có thể quét mã SKU trong đơn Return để tiếp tục."}
         status = "matched" if len(matches) == 1 else "ambiguous" if matches else "unmatched"
         result = {"status": status, "awb": awb, "code": code}
         if len(matches) == 1:
@@ -432,6 +518,59 @@ class Flow:
                 self.save()
         return result
 
+    def sync_removed_qc(self, api, order):
+        """Release only completed local QC writes proven removed on the same WMS task."""
+        site, task, asn = self.draft['site'], order['task'], order['asn']
+        records = self.cx.execute(
+            'SELECT step,payload,response FROM ri_qc_receipts WHERE site=?', (site,)
+        ).fetchall()
+        records = [r for r in records if r[0].startswith((task + '/', asn + '/'))]
+        if not records:
+            return
+        if order.get('done') or any(not r[0].startswith(task + '/qc/') or r[2] is None for r in records):
+            fail('Chưa thể mở khóa: đơn đã qua bước QC hoặc có lần ghi chưa rõ kết quả.')
+        meta = call(api, 'riqc', 'search_asn', params={'asn': asn})
+        if meta.get('task_id') != task:
+            fail('Task QC trên WMS đã thay đổi; không mở khóa lịch sử cũ.')
+        work = rows(api, 'riqc', 'get_qc_work_list', {'task_id': task})
+        expected = {sku: [0, 0] for sku in order['skus']}
+        for _, payload, _ in records:
+            sent = json.loads(payload)
+            expected[sent['sku_id']][sent['sku_quality']] += sent['batch_qty']
+        if len(work) != len(expected) or {r.get('sku_id') for r in work} != set(expected):
+            fail('Danh sách SKU WMS không khớp; chưa mở khóa.')
+        removed = set()
+        for row in work:
+            sku = row['sku_id']
+            counts = [integer(row.get(k), k) for k in ('good_qty', 'damage_qty')]
+            if integer(row.get('qc_qty'), 'qc_qty') != sum(counts):
+                fail('Số lượng QC WMS chưa nhất quán; chưa mở khóa.')
+            if counts == [0, 0] and sum(expected[sku]):
+                info = call(api, 'riqc', 'get_qc_sku_info', params={'task_id': task, 'sku_id': sku})
+                if info.get('sku_id') != sku or info.get('receivable_qty') != order['skus'][sku]['qty']:
+                    fail('Số lượng chờ QC khác bản lưu; chưa mở khóa.')
+                removed.add(sku)
+            elif counts != expected[sku]:
+                fail('SKU chỉ bị Remove một phần hoặc đã đổi số lượng; cần kiểm tra trên WMS.')
+        if not removed:
+            return
+        with self.cx:
+            for step, payload, _ in records:
+                if json.loads(payload)['sku_id'] in removed:
+                    self.cx.execute('DELETE FROM ri_qc_receipts WHERE site=? AND step=?', (site, step))
+                    self.cx.execute('DELETE FROM ri_qc_errors WHERE site=? AND step=?', (site, step))
+        for sku in removed:
+            order.get('qc_date_overrides', {}).pop(sku, None)
+            prefix = task + '/qc/' + sku + '/'
+            order['qc_date_retry_steps'] = [step for step in order.get('qc_date_retry_steps', [])
+                                            if not step.startswith(prefix)]
+            for step in list(order.get('qc_date_failures', {})):
+                if step.startswith(prefix):
+                    del order['qc_date_failures'][step]
+        order.pop('error', None)
+        order['progress'] = 'Đã đồng bộ SKU bị Remove trên WMS'
+        self.save()
+
     def preview(self, api, awbs, default_good=False):
         d = self.draft
         additions = {}
@@ -440,6 +579,8 @@ class Flow:
                 order = d["orders"][awb]
                 if order.get("needs_arrival"):
                     continue
+                if self.has_writes(order):
+                    self.sync_removed_qc(api, order)
                 if not order.get("done") and not self.has_writes(order):
                     refreshed = {}
                     for sku in order["skus"]:
@@ -451,11 +592,13 @@ class Flow:
                         )
                         if info.get("sku_id") != sku:
                             fail("Dữ liệu UPC không khớp SKU trong đơn.")
-                        refreshed[sku] = resolved_barcodes(api, sku, info)
-                    for sku, codes in refreshed.items():
+                        refreshed[sku] = (resolved_barcodes(api, sku, info),
+                                          dict(qc_dates(info), lifecycle=integer(info.get("lifecycle"), "lifecycle")))
+                    for sku, (codes, dates) in refreshed.items():
                         order["skus"][sku]["barcodes"] = list(
                             dict.fromkeys(order["skus"][sku].get("barcodes", []) + codes)
                         )
+                        order["skus"][sku].update(dates)
                     order["barcode_version"] = 4
                     self.save()
                 continue
@@ -569,7 +712,13 @@ class Flow:
         if good < 0 or damage < 0 or good + damage != order["skus"][sku]["qty"]:
             fail("Tổng Good + Dame phải bằng SL WMS.")
         if self.has_writes(order):
-            fail("Đơn đã bắt đầu ghi WMS; không thay khai báo SKU.")
+            prefixes = (order['task'] + '/', order['asn'] + '/')
+            steps = [r[0] for r in self.cx.execute(
+                'SELECT step FROM ri_qc_receipts WHERE site=?', (self.draft['site'],)
+            ) if r[0].startswith(prefixes)]
+            if any(not step.startswith(order['task'] + '/qc/') or
+                   step.startswith(order['task'] + '/qc/' + sku + '/') for step in steps):
+                fail("SKU đã ghi WMS; bấm Đồng bộ WMS sau khi Remove trước khi sửa.")
         entries = [e for e in order["entries"] if e["sku"] != sku]
         if good:
             entries.append(
@@ -794,12 +943,14 @@ class Flow:
                         if self.reconcile_receive(api, o, uncertain[0], sent) is not None:
                             continue
                     if rejection:
-                        if "/qc/" in uncertain[0] and rejection[0] == -200001:
+                        if ("/qc/" in uncertain[0] and rejection[0] == -200001
+                                and o.get('qc_date_failures', {}).get(uncertain[0], False)
+                                and uncertain[0] not in o.get('qc_date_retry_steps', [])):
                             sent = json.loads(self.receipt(uncertain[0])[0])
                             # Retry only a changed date payload, after live quantities
                             # prove that every accepted write is still accounted for.
                             info = o['skus'].get(sent.get('sku_id'))
-                            corrected = qc_date_payload(info) if info is not None else None
+                            corrected = qc_date_payload(info, correct=True) if info is not None else None
                             if corrected is not None and any(
                                 sent.get(field) != value for field, value in corrected.items()
                             ):
@@ -832,6 +983,8 @@ class Flow:
                                             "DELETE FROM ri_qc_errors WHERE site=? AND step=?",
                                             (d["site"], uncertain[0]),
                                         )
+                                    o.setdefault('qc_date_overrides', {})[sent['sku_id']] = corrected
+                                    self.save(history=False)
                                     continue
                         if "/receive/" in uncertain[0]:
                             raw = self.receipt(uncertain[0])[0]
@@ -881,6 +1034,9 @@ class Flow:
                             + str(rejection[0])
                             + " tại bước "
                             + uncertain[0]
+                            + (' · ' + o['qc_date_messages'][uncertain[0]]
+                               if o.get('qc_date_messages', {}).get(uncertain[0]) else
+                               ' · Lần lỗi cũ không lưu nội dung phản hồi WMS')
                             + "; cần đối chiếu WMS, không tự gửi lại."
                         )
                     fail(
@@ -964,13 +1120,13 @@ class Flow:
                     for r in current
                 ):
                     fail("Số lượng QC trên WMS khác lịch sử lượt chạy; không ghi tiếp.")
-            # Keep timestamps intact; derive lifecycle from their exact difference.
+            # Keep both timestamps and lifecycle supplied by WMS intact.
             payload = dict(
                 task_id=task,
                 sku_id=sku,
                 batch_qty=entry["qty"],
                 sku_quality=entry["quality"],
-                **qc_date_payload(o['skus'][sku]),
+                **o.get('qc_date_overrides', {}).get(sku, qc_date_payload(o['skus'][sku])),
                 remark=entry["qc_note"],
                 return_qc_images=[],
                 return_qc_videos=[],
@@ -988,7 +1144,38 @@ class Flow:
                 accepted = json.loads(previous[0])
                 for field in ("production_date", "expiration_date", "lifecycle"):
                     payload[field] = accepted.get(field)
-            self.write(api, "riqc", "save_qc_batch", step, payload)
+            try:
+                self.write(api, "riqc", "save_qc_batch", step, payload)
+            except WmsRejected as error:
+                o.setdefault('qc_date_failures', {})[step] = error.date_error
+                o.setdefault('qc_date_messages', {})[step] = error.wms_message
+                self.save(history=False)
+                if not error.date_error or step in o.get('qc_date_retry_steps', []):
+                    raise
+                corrected = qc_date_payload(o['skus'][sku], correct=True)
+                if all(payload.get(field) == value for field, value in corrected.items()):
+                    raise
+                current = rows(api, 'riqc', 'get_qc_work_list', {'task_id': task})
+                expected = {s: [0, 0] for s in o['skus']}
+                for prior in o['entries']:
+                    record = self.receipt(task + '/qc/' + prior['sku'] + '/' + prior['kind'])
+                    if record and record[1] is not None:
+                        sent = json.loads(record[0])
+                        expected[sent['sku_id']][sent['sku_quality']] += sent['batch_qty']
+                if (len(current) != len(expected) or {r.get('sku_id') for r in current} != set(expected)
+                        or any([r.get('good_qty'), r.get('damage_qty')] != expected[r['sku_id']]
+                               or r.get('qc_qty') != sum(expected[r['sku_id']]) for r in current)):
+                    fail('Số lượng WMS đã thay đổi sau lỗi date; không tự gửi QC lại.')
+                o.setdefault('qc_date_retry_steps', []).append(step)
+                o.setdefault('qc_date_overrides', {})[sku] = corrected
+                # Persist the retry budget before releasing the rejected receipt.
+                self.save(history=False)
+                with self.cx:
+                    self.cx.execute('DELETE FROM ri_qc_receipts WHERE site=? AND step=? AND response IS NULL',
+                                    (self.draft['site'], step))
+                    self.cx.execute('DELETE FROM ri_qc_errors WHERE site=? AND step=?',
+                                    (self.draft['site'], step))
+                self.write(api, 'riqc', 'save_qc_batch', step, dict(payload, **corrected))
         if not self.receipt(task + "/complete"):
             actual = rows(api, "riqc", "get_qc_work_list", {"task_id": task})
             expected = {

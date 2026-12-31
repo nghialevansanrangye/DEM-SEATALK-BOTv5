@@ -911,6 +911,7 @@ class DirectWms:
         only selects a known WMS path in the currently scoped warehouse.
         """
         endpoints = {
+            "salesorder": {"search_order": "POST", "search_sku_list": "GET"},
             "riasn": {"search_asn_detail": "GET", "get_oms_sku_list": "GET"},
             "riqc": {
                 "scan_sheet_id": "GET",
@@ -939,7 +940,7 @@ class DirectWms:
             },
         }
         method = endpoints.get(area, {}).get(action)
-        if getattr(self, "_qc_read_only", False) and (area not in ("riqc", "riasn") or method != "GET"):
+        if getattr(self, "_qc_read_only", False) and not (area == "salesorder" and action in ("search_order", "search_sku_list")) and (area not in ("riqc", "riasn") or method != "GET"):
             raise ValueError("Phiên tra đơn chỉ được đọc thông tin QC.")
         if (
             method is None
@@ -953,6 +954,8 @@ class DirectWms:
             if not self.ready or self.site not in ("VNDB", "VNDL"):
                 raise ValueError("Chưa kết nối đúng kho WMS.")
             url = BASE + "/api/apps/process/returninbound/" + area + "/" + action
+            if area == "salesorder":
+                url = BASE + "/api/v2/apps/process/outbound/salesorder/" + action
             if (
                 area == "receiving"
                 and action in ("scan_device_id", "save_received_item")

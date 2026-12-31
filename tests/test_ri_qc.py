@@ -80,7 +80,7 @@ class FakeWms:
                 )
             if action == "get_qc_sku_info":
                 return dict(
-                    sku_id="12_34", receivable_qty=2, lifecycle=0, **self.dates, is_using_unit=False
+                    sku_id="12_34", receivable_qty=2, lifecycle=getattr(self, 'lifecycle', 0), **self.dates, is_using_unit=False
                 )
             if action == "save_qc_batch":
                 self.saved.append(b)
@@ -362,7 +362,11 @@ class QcTests(unittest.TestCase):
         with patch.object(self.api, "ri_qc_request", side_effect=TimeoutError):
             with self.assertRaises(ri_qc.WmsReadInterrupted):
                 self.command("qc mã SPXVN1 8850029042237")
-        with patch.object(self.api, "ri_qc_request", return_value={"retcode": 3040000, "data": {}}):
+        with patch.object(self.api, "ri_qc_request", side_effect=[
+            {"retcode": 3040000, "data": {}},
+            {"retcode": 3040000, "data": {}},
+            {"retcode": 0, "data": {"list": [], "total": 0}},
+        ]):
             self.assertEqual(
                 self.command("qc mã SPXVN1 8850029042237")["data"]["qc_resolution"]["status"],
                 "unmatched",
@@ -452,6 +456,44 @@ class QcTests(unittest.TestCase):
             persisted = json.loads(cx.execute("SELECT data FROM ri_qc_drafts").fetchone()[0])
             self.assertEqual(persisted["orders"]["SPXVN1"]["progress"], "Đang 49")
 
+    def seed_sync_receipt(self, response='{}', suffix='/qc/12_34/good'):
+        self.prepare()
+        sent = dict(sku_id='12_34', sku_quality=0, batch_qty=2)
+        with closing(sqlite3.connect(self.db)) as cx, cx:
+            cx.execute('INSERT INTO ri_qc_receipts VALUES(?,?,?,?)',
+                       ('VNDL', self.api.task + suffix, json.dumps(sent), response))
+        return sent
+
+    def test_sync_removed_qc_unlocks_edit_without_wms_write(self):
+        self.seed_sync_receipt()
+        self.command('qc xem VNDL SPXVN1')
+        self.command('qc lưu SPXVN1 12_34 2 0 wh 100 | - | -')
+        self.assertFalse(self.api.saved or self.api.judged or self.api.received)
+        with closing(sqlite3.connect(self.db)) as cx:
+            self.assertEqual(cx.execute('SELECT count(*) FROM ri_qc_receipts').fetchone()[0], 0)
+
+    def test_sync_keeps_existing_qc_locked(self):
+        self.api.saved.append(self.seed_sync_receipt())
+        self.command('qc xem VNDL SPXVN1')
+        with self.assertRaises(CommandError):
+            self.command('qc lưu SPXVN1 12_34 2 0 wh 100 | - | -')
+
+    def test_sync_blocks_unknown_write(self):
+        self.seed_sync_receipt(response=None)
+        with self.assertRaises(CommandError):
+            self.command('qc xem VNDL SPXVN1')
+
+    def test_sync_blocks_after_complete(self):
+        self.seed_sync_receipt(suffix='/complete')
+        with self.assertRaises(CommandError):
+            self.command('qc xem VNDL SPXVN1')
+
+    def test_sync_blocks_partial_quantity_removal(self):
+        sent = self.seed_sync_receipt()
+        self.api.saved.append(dict(sent, batch_qty=1))
+        with self.assertRaises(CommandError):
+            self.command('qc xem VNDL SPXVN1')
+
     def legacy_date_failure(self):
         self.prepare()
         original_write = ri_qc.Flow.write
@@ -479,15 +521,26 @@ class QcTests(unittest.TestCase):
 
     def test_legacy_date_rejection_resumes_only_after_quantity_check(self):
         self.legacy_date_failure()
+        self.mark_legacy_date_error()
         result = self.command("qc chạy RIB1 RIB2")
         self.assertTrue(result["ok"])
         self.assertEqual(len(self.api.saved), 2)
         self.assertEqual(self.api.saved[0]["lifecycle"], 365)
-        self.assertEqual(self.api.saved[1]["lifecycle"], 0)
+        self.assertIsNone(self.api.saved[1]["lifecycle"])
         self.assertIsNone(self.api.saved[1]["production_date"])
+        self.assertIsNone(self.api.saved[1]["expiration_date"])
+        self.assertEqual(self.api.saved[0]["production_date"], 1788998400)
         self.assertEqual(len(self.api.received), 2)
 
+    def mark_legacy_date_error(self):
+        with closing(sqlite3.connect(self.db)) as cx, cx:
+            draft = json.loads(cx.execute('SELECT data FROM ri_qc_drafts').fetchone()[0])
+            order = draft['orders']['SPXVN1']
+            order['qc_date_failures'] = {self.api.task + '/qc/12_34/wh': True}
+            cx.execute('UPDATE ri_qc_drafts SET data=?', (json.dumps(draft),))
+
     def test_rejected_455_days_resumes_with_450_without_repeating_good(self):
+        self.api.lifecycle = 450
         self.api.dates = dict(production_date=1791676800, expiration_date=1830556800)
         self.prepare()
         original_write = ri_qc.Flow.write
@@ -500,7 +553,8 @@ class QcTests(unittest.TestCase):
 
         def validate(area, action, **kwargs):
             if action == 'save_qc_batch' and kwargs['body']['lifecycle'] != 450:
-                return dict(retcode=-200001, data=None)
+                return dict(retcode=-200001, data=None,
+                            message='GRPC ERROR: Lifecycle is not equal to Expiration Date - Production Date')
             return original_request(area, action, **kwargs)
 
         with patch.object(self.api, 'ri_qc_request', validate):
@@ -1344,6 +1398,7 @@ class QcTests(unittest.TestCase):
             with self.subTest(site=site):
                 self.db = str(Path(self.tmp.name) / (site + ".db"))
                 self.api = FakeWms(site)
+                self.api.lifecycle = 730
                 self.api.dates = dict(production_date=1767200400, expiration_date=1830272400)
                 result = self.command("qc xem " + site + " SPXVN1")
                 saved = result["data"]["qc_draft"]["orders"]["SPXVN1"]["skus"]["12_34"]
@@ -1363,40 +1418,182 @@ class QcTests(unittest.TestCase):
             self.command("qc chạy RIB1 RIB2")
         self.assertFalse(self.api.saved)
 
-    def test_empty_and_legacy_dates_keep_null_payload(self):
+    def test_preview_refreshes_dates_and_preserves_lifecycle(self):
+        self.command("qc xem VNDL SPXVN1")
+        self.api.dates = dict(production_date=1791158400, expiration_date=1884470400)
+        self.api.lifecycle = 365
+        result = self.command("qc xem VNDL SPXVN1")
+        info = result["data"]["qc_draft"]["orders"]["SPXVN1"]["skus"]["12_34"]
+        self.assertEqual(info["production_date"], 1791158400)
+        self.assertEqual(info["expiration_date"], 1884470400)
+        self.assertEqual(info["lifecycle"], 365)
+
+    def test_empty_dates_stay_empty_when_wms_accepts(self):
         self.assertEqual(ri_qc.qc_dates({}), dict(production_date=None, expiration_date=None))
         self.prepare()
         self.command("qc chạy RIB1 RIB2")
         for payload in self.api.saved:
-            self.assertIsNone(payload["production_date"])
-            self.assertIsNone(payload["expiration_date"])
+            self.assertEqual(payload["production_date"], 0)
+            self.assertEqual(payload["expiration_date"], 0)
+            self.assertEqual(payload["lifecycle"], 0)
+            self.assertEqual(payload["lifecycle"], 0)
+
+    def test_date_fallback_finishes_in_same_run(self):
+        cases = [({}, 0), ({}, 450),
+                 (dict(production_date=0, expiration_date=0), 0),
+                 (dict(production_date=0, expiration_date=0), 450),
+                 (dict(production_date=1791158400, expiration_date=1884470400), 365),
+                 (dict(production_date=1791158400, expiration_date=1822694400), 0),
+                 (dict(production_date=0, expiration_date=1822694400), 365)]
+        for index, (dates, lifecycle) in enumerate(cases):
+            with self.subTest(index=index):
+                self.db = str(Path(self.tmp.name) / f'auto-date-{index}.db')
+                self.api = FakeWms()
+                self.api.dates = dates
+                self.api.lifecycle = lifecycle
+                self.prepare()
+                original = self.api.ri_qc_request
+                attempts = []
+                def validate(area, action, **kwargs):
+                    if action == 'save_qc_batch':
+                        attempts.append(copy.deepcopy(kwargs['body']))
+                        if len(attempts) == 1:
+                            return dict(retcode=-200001, data=None, message=
+                                        'GRPC ERROR: Lifecycle is not equal to Expiration Date - Production Date')
+                    return original(area, action, **kwargs)
+                with patch.object(self.api, 'ri_qc_request', validate):
+                    self.assertTrue(self.command('qc chạy RIB1 RIB2')['ok'])
+                self.assertEqual(len(attempts), 3)  # Original Good, corrected Good, Dame.
+                for field in ('production_date', 'expiration_date'):
+                    self.assertEqual(attempts[0][field], dates.get(field))
+                self.assertEqual(attempts[0]['lifecycle'], lifecycle)
+                self.assertEqual(len(self.api.saved), 2)
+                self.assertEqual(len(self.api.received), 2)
+                expected_life = lifecycle or (365 if any(dates.values()) else None)
+                for saved in self.api.saved:
+                    self.assertEqual(saved['lifecycle'], expected_life)
+                    if expected_life is None:
+                        self.assertIsNone(saved['production_date'])
+                        self.assertIsNone(saved['expiration_date'])
+                    else:
+                        self.assertEqual(saved['expiration_date'] - saved['production_date'], expected_life * 86400)
+
+    def test_date_fallback_is_attempted_only_once(self):
+        self.prepare()
+        original = self.api.ri_qc_request
+        attempts = []
+        def reject(area, action, **kwargs):
+            if action == 'save_qc_batch':
+                attempts.append(kwargs['body'])
+                return dict(retcode=-200001, data=None, message='Production Date is required')
+            return original(area, action, **kwargs)
+        with patch.object(self.api, 'ri_qc_request', reject):
+            for _ in range(2):
+                with self.assertRaises(CommandError):
+                    self.command('qc chạy RIB1 RIB2')
+        self.assertEqual(len(attempts), 2)
+
+    def test_non_date_grpc_error_is_not_retried(self):
+        self.prepare()
+        original = self.api.ri_qc_request
+        attempts = []
+        def reject(area, action, **kwargs):
+            if action == 'save_qc_batch':
+                attempts.append(kwargs['body'])
+                return dict(retcode=-200001, data=None, message='GRPC ERROR: Permission denied')
+            return original(area, action, **kwargs)
+        with patch.object(self.api, 'ri_qc_request', reject):
+            for _ in range(2):
+                with self.assertRaises(CommandError):
+                    self.command('qc chạy RIB1 RIB2')
+        self.assertEqual(len(attempts), 1)
+
+    def test_date_error_with_changed_wms_quantity_is_not_retried(self):
+        self.prepare()
+        original = self.api.ri_qc_request
+        attempts = []
+        def reject(area, action, **kwargs):
+            if action == 'save_qc_batch':
+                attempts.append(kwargs['body'])
+                self.api.saved.append(kwargs['body'])
+                return dict(retcode=-200001, data=None, message='Expiration Date is required')
+            return original(area, action, **kwargs)
+        with patch.object(self.api, 'ri_qc_request', reject):
+            with self.assertRaises(CommandError):
+                self.command('qc chạy RIB1 RIB2')
+        self.assertEqual(len(attempts), 1)
+
+    def test_missing_dates_preserve_existing_lifecycle(self):
+        result = ri_qc.qc_date_payload(dict(lifecycle=450), correct=True)
+        self.assertEqual(result['lifecycle'], 450)
+        self.assertEqual(result['expiration_date'] - result['production_date'], 450 * 86400)
+        self.assertEqual((result['production_date'] + 7 * 3600) % 86400, 0)
+
+    def test_zero_date_rule_matrix_after_rejection(self):
+        start = 1791158400
+        end = start + 450 * 86400
+        for production in (0, start):
+            for expiration in (0, end):
+                for life in (0, 450):
+                    source = dict(production_date=production,
+                                  expiration_date=expiration, lifecycle=life)
+                    with self.subTest(**source):
+                        # The default WMS attempt precedes every fallback case.
+                        self.assertEqual(ri_qc.qc_date_payload(source), source)
+                        if life == 0 and bool(production) != bool(expiration):
+                            with self.assertRaises(CommandError):
+                                ri_qc.qc_date_payload(source, correct=True)
+                            continue
+                        result = ri_qc.qc_date_payload(source, correct=True)
+                        expected_life = life or (450 if production and expiration else None)
+                        self.assertEqual(result['lifecycle'], expected_life)
+                        if expected_life is None:
+                            self.assertIsNone(result['production_date'])
+                            self.assertIsNone(result['expiration_date'])
+                        else:
+                            self.assertEqual(result['expiration_date'] - result['production_date'],
+                                             expected_life * 86400)
+                        if production:
+                            self.assertEqual(result['production_date'], production)
+                        elif expiration:
+                            self.assertEqual(result['expiration_date'], expiration)
+                        elif expected_life is not None:
+                            self.assertGreater(result['production_date'], 0)
+                            self.assertEqual((result['production_date'] + 7 * 3600) % 86400, 0)
 
     def test_only_one_date_is_kept_without_inference(self):
         self.assertEqual(
             ri_qc.qc_dates({"production_date": 1767200400, "expiration_date": 0}),
-            dict(production_date=1767200400, expiration_date=None),
+            dict(production_date=1767200400, expiration_date=0),
         )
 
-    def test_lifecycle_uses_exact_dates_instead_of_stale_value(self):
+    def test_lifecycle_preserves_wms_value_even_when_dates_differ(self):
         result = ri_qc.qc_date_payload(dict(production_date=1791158400,
-                                          expiration_date=1884470400, lifecycle=365))
-        self.assertEqual(result['lifecycle'], 1080)
+                                          expiration_date=1884470400, lifecycle=365), correct=True)
+        self.assertEqual(result['lifecycle'], 365)
         self.assertEqual(result['production_date'], 1791158400)
-        self.assertEqual(result['expiration_date'], 1884470400)
+        self.assertEqual(result['expiration_date'], 1791158400 + 365 * 86400)
+
+    def test_expiry_is_recomputed_with_missing_or_stale_default(self):
+        for expiry in (None, 0, 1791158399, 1884470401):
+            with self.subTest(expiry=expiry):
+                result = ri_qc.qc_date_payload(dict(production_date=1791158400,
+                                                  expiration_date=expiry, lifecycle=365), correct=True)
+                self.assertEqual(result, dict(production_date=1791158400,
+                                             expiration_date=1822694400, lifecycle=365))
 
     def test_invalid_date_pairs_block_before_qc(self):
         for dates in (dict(production_date=1791158400),
                       dict(production_date=1791158400, expiration_date=1791158399),
                       dict(production_date=1791158400, expiration_date=1791244801)):
             with self.subTest(dates=dates), self.assertRaises(CommandError):
-                ri_qc.qc_date_payload(dates)
+                ri_qc.qc_date_payload(dates, correct=True)
 
-    def test_missing_expiry_blocks_without_sending_qc(self):
+    def test_missing_expiry_is_submitted_unchanged_first(self):
         self.api.dates = dict(production_date=1791158400, expiration_date=0)
         self.prepare()
-        with self.assertRaises(CommandError):
-            self.command('qc chạy RIB1 RIB2')
-        self.assertEqual(self.api.saved, [])
+        self.command('qc chạy RIB1 RIB2')
+        self.assertEqual(self.api.saved[0]['expiration_date'], 0)
 
     def test_backup_basket_command_parse_and_fallback_on_260019(self):
         req = default_registry().parse("qc chạy RIBGOOD RIBDAME backup RIBBACKUP turbo 5")
