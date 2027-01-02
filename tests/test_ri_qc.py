@@ -464,35 +464,24 @@ class QcTests(unittest.TestCase):
                        ('VNDL', self.api.task + suffix, json.dumps(sent), response))
         return sent
 
-    def test_sync_removed_qc_unlocks_edit_without_wms_write(self):
-        self.seed_sync_receipt()
-        self.command('qc xem VNDL SPXVN1')
-        self.command('qc lưu SPXVN1 12_34 2 0 wh 100 | - | -')
-        self.assertFalse(self.api.saved or self.api.judged or self.api.received)
-        with closing(sqlite3.connect(self.db)) as cx:
-            self.assertEqual(cx.execute('SELECT count(*) FROM ri_qc_receipts').fetchone()[0], 0)
-
-    def test_sync_keeps_existing_qc_locked(self):
-        self.api.saved.append(self.seed_sync_receipt())
-        self.command('qc xem VNDL SPXVN1')
-        with self.assertRaises(CommandError):
-            self.command('qc lưu SPXVN1 12_34 2 0 wh 100 | - | -')
-
-    def test_sync_blocks_unknown_write(self):
-        self.seed_sync_receipt(response=None)
-        with self.assertRaises(CommandError):
-            self.command('qc xem VNDL SPXVN1')
-
-    def test_sync_blocks_after_complete(self):
-        self.seed_sync_receipt(suffix='/complete')
-        with self.assertRaises(CommandError):
-            self.command('qc xem VNDL SPXVN1')
-
-    def test_sync_blocks_partial_quantity_removal(self):
-        sent = self.seed_sync_receipt()
-        self.api.saved.append(dict(sent, batch_qty=1))
-        with self.assertRaises(CommandError):
-            self.command('qc xem VNDL SPXVN1')
+    def test_preview_preserves_writes_without_removed_qc_sync(self):
+        for index, (response, suffix) in enumerate([
+            ('{}', '/qc/12_34/good'), (None, '/qc/12_34/good'),
+            ('{}', '/complete'),
+        ]):
+            with self.subTest(response=response, suffix=suffix):
+                self.db = str(Path(self.tmp.name) / f'no-sync-{index}.db')
+                self.api = FakeWms()
+                self.seed_sync_receipt(response=response, suffix=suffix)
+                with closing(sqlite3.connect(self.db)) as cx:
+                    before = cx.execute('SELECT * FROM ri_qc_receipts').fetchall()
+                self.api.calls.clear()
+                self.command('qc xem VNDL SPXVN1')
+                self.assertEqual(self.api.calls, [])
+                with closing(sqlite3.connect(self.db)) as cx:
+                    self.assertEqual(cx.execute('SELECT * FROM ri_qc_receipts').fetchall(), before)
+                with self.assertRaises(CommandError):
+                    self.command('qc lưu SPXVN1 12_34 2 0 wh 100 | - | -')
 
     def legacy_date_failure(self):
         self.prepare()
@@ -526,9 +515,10 @@ class QcTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(len(self.api.saved), 2)
         self.assertEqual(self.api.saved[0]["lifecycle"], 365)
-        self.assertIsNone(self.api.saved[1]["lifecycle"])
-        self.assertIsNone(self.api.saved[1]["production_date"])
-        self.assertIsNone(self.api.saved[1]["expiration_date"])
+        self.assertEqual(self.api.saved[1]["lifecycle"], 1095)
+        self.assertGreater(self.api.saved[1]["production_date"], 0)
+        self.assertEqual(self.api.saved[1]["expiration_date"] - self.api.saved[1]["production_date"],
+                         1095 * 86400)
         self.assertEqual(self.api.saved[0]["production_date"], 1788998400)
         self.assertEqual(len(self.api.received), 2)
 
@@ -964,7 +954,7 @@ class QcTests(unittest.TestCase):
             def run_order(api, baskets, awb, order, stage=None):
                 visited.append((awb, stage))
                 if awb == "A" and stage == "receiving" and visited.count(("A", "receiving")) == 1:
-                    ri_qc.fail("Receiving tạm lỗi")
+                    raise ri_qc.WmsListChanged()
 
             with patch.object(flow, "run_order", side_effect=run_order):
                 flow.run(None, ["RIB1", "RIB2"])
@@ -1081,9 +1071,9 @@ class QcTests(unittest.TestCase):
             return original(area, action, **kwargs)
 
         self.api.ri_qc_request = reject
-        with patch.object(threading.Event, "wait", side_effect=lambda timeout: len(attempts) >= 4):
+        with self.assertRaises(CommandError):
             self.command("qc chạy RIB1 RIB2")
-        self.assertEqual(len(attempts), 4)  # Stop interrupts retries without replaying completed steps.
+        self.assertEqual(len(attempts), 1)  # A rejected write waits for manual Run.
         saved = len(self.api.saved)
         judged = len(self.api.judged)
         self.api.ri_qc_request = original
@@ -1300,7 +1290,7 @@ class QcTests(unittest.TestCase):
             if stage == 'receiving':
                 attempts.append(awb)
                 if len(attempts) <= 5:
-                    raise ri_qc.WmsRejected('receiving', 'get_working_list', 123)
+                    raise ri_qc.WmsListChanged()
             return original(flow, api, baskets, awb, order, stage=stage)
         with patch.object(ri_qc.Flow, 'run_order', rejected), patch.object(threading.Event, 'wait', return_value=False):
             self.assertTrue(self.command('qc chạy RIBGOOD RIBDAME')['ok'])
@@ -1369,6 +1359,32 @@ class QcTests(unittest.TestCase):
         with self.assertRaises(CommandError):
             self.command("qc chạy RIBGOOD RIBDAME")
         self.assertFalse(self.api.received)
+
+    def test_receiving_rejects_wrong_asn_or_sku_before_write(self):
+        for field, value in [('inbound_id', 'RIVNDL_OTHER'), ('sku_id', '99_99')]:
+            with self.subTest(field=field):
+                self.db = str(Path(self.tmp.name) / f'identity-{field}.db')
+                self.api = FakeWms()
+                self.prepare()
+                original = self.api.handle
+                def mismatch(area, action, p, b):
+                    result = original(area, action, p, b)
+                    if action == 'get_to_receive_item_list':
+                        for item in result['list']:
+                            item[field] = value
+                    return result
+                self.api.handle = mismatch
+                with self.assertRaises(CommandError):
+                    self.command('qc chạy RIBGOOD RIBDAME')
+                self.assertFalse(self.api.received)
+
+    def test_pagination_total_change_has_distinct_error_type(self):
+        class ChangingList:
+            def ri_qc_request(self, area, action, params=None, body=None):
+                return dict(retcode=0, data=dict(total=2 if params['pageno'] == 1 else 3,
+                                                list=[{'item_no': str(params['pageno'])}]))
+        with self.assertRaises(ri_qc.WmsListChanged):
+            ri_qc.rows(ChangingList(), 'receiving', 'get_to_receive_item_list', {})
 
     def test_damage_degree_outside_bands_is_rejected(self):
         self.command("qc xem VNDL SPXVN1")
@@ -1469,14 +1485,11 @@ class QcTests(unittest.TestCase):
                 self.assertEqual(attempts[0]['lifecycle'], lifecycle)
                 self.assertEqual(len(self.api.saved), 2)
                 self.assertEqual(len(self.api.received), 2)
-                expected_life = lifecycle or (365 if any(dates.values()) else None)
+                expected_life = lifecycle or (365 if any(dates.values()) else 1095)
                 for saved in self.api.saved:
                     self.assertEqual(saved['lifecycle'], expected_life)
-                    if expected_life is None:
-                        self.assertIsNone(saved['production_date'])
-                        self.assertIsNone(saved['expiration_date'])
-                    else:
-                        self.assertEqual(saved['expiration_date'] - saved['production_date'], expected_life * 86400)
+                    self.assertGreater(saved['production_date'], 0)
+                    self.assertEqual(saved['expiration_date'] - saved['production_date'], expected_life * 86400)
 
     def test_date_fallback_is_attempted_only_once(self):
         self.prepare()
@@ -1545,19 +1558,15 @@ class QcTests(unittest.TestCase):
                                 ri_qc.qc_date_payload(source, correct=True)
                             continue
                         result = ri_qc.qc_date_payload(source, correct=True)
-                        expected_life = life or (450 if production and expiration else None)
+                        expected_life = life or (450 if production and expiration else 1095)
                         self.assertEqual(result['lifecycle'], expected_life)
-                        if expected_life is None:
-                            self.assertIsNone(result['production_date'])
-                            self.assertIsNone(result['expiration_date'])
-                        else:
-                            self.assertEqual(result['expiration_date'] - result['production_date'],
-                                             expected_life * 86400)
+                        self.assertEqual(result['expiration_date'] - result['production_date'],
+                                         expected_life * 86400)
                         if production:
                             self.assertEqual(result['production_date'], production)
                         elif expiration:
                             self.assertEqual(result['expiration_date'], expiration)
-                        elif expected_life is not None:
+                        else:
                             self.assertGreater(result['production_date'], 0)
                             self.assertEqual((result['production_date'] + 7 * 3600) % 86400, 0)
 
@@ -1625,7 +1634,7 @@ class QcTests(unittest.TestCase):
             return original(area, action, **kwargs)
 
         self.api.ri_qc_request = reject
-        with patch.object(threading.Event, "wait", return_value=True):
+        with self.assertRaises(CommandError):
             self.command("qc chạy RIBGOOD RIBDAME")
         draft = self.command("qc danh sách")["data"]["qc_draft"]
         error = draft["orders"]["SPXVN1"]["error"]

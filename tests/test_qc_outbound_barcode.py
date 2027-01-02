@@ -54,7 +54,7 @@ class OutboundBarcodeTests(unittest.TestCase):
     def test_exact_upc_preserves_zeroes(self):
         result, request = self.resolve()
         self.assertEqual(result, ["1_2"])
-        self.assertEqual(request.call_args_list[0].kwargs["body"]["second_search_key"], "SPX1,")
+        self.assertEqual(request.call_args_list[0].kwargs["body"]["second_search_key"], "SPX1")
         self.assertEqual(request.call_args_list[1].kwargs["params"], {"order_number": "OBVNDL123"})
 
     def test_wrong_tracking_does_not_fetch_skus(self):

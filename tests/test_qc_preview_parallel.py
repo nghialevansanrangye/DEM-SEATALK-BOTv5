@@ -42,7 +42,7 @@ class PreviewParallelTests(unittest.TestCase):
                 if stage == "receiving":
                     visits.append(awb)
                     if awb == "A" and visits.count("A") < 5:
-                        raise ri_qc.WmsReadInterrupted("receiving", "get_working_list")
+                        raise ri_qc.WmsListChanged()
 
             with (
                 patch.object(flow, "run_order", side_effect=run),

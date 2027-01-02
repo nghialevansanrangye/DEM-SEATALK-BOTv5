@@ -20,13 +20,6 @@
   }
   el('qJudge').replaceWith(judgeSelect);
   el('qNote').autocomplete='off';
-  const syncButton=document.createElement('button');syncButton.id='qSyncWms';syncButton.type='button';syncButton.className='btn outline';syncButton.textContent='Đồng bộ WMS';
-  el('qDialog').querySelector('.qActions').prepend(syncButton);
-  syncButton.onclick=()=>{if(!current||orderRunning(current.awb))return;const {awb,sku}=current;act(async()=>{
-    await command(`qc xem ${draft.site} ${awb}`);
-    el('qError').textContent='Đã đối chiếu WMS. SKU đã Remove hoàn toàn và chưa qua bước sau có thể sửa rồi Lưu.';
-    return 'Đã đồng bộ WMS · '+awb;
-  });};
   const checked=new Map();let scanOrder=null,selectionBlocked=false;
   let restoredDraft=null;
   const scanStore = new window.QcScanState({
